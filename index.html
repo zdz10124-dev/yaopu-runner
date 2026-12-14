@@ -271,7 +271,7 @@ h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
       <div class="instructions">
         <p><canvas data-icon="pod"></canvas>按住左右箭头，移动采集药材</p>
         <p><canvas data-icon="hay"></canvas>不要撞到障碍物，会损耗生命值</p>
-        <p><canvas data-icon="fence"></canvas>如遇园丁携狗追赶，可通过篱笆卡住他！</p>
+        <p><canvas data-icon="gourd"></canvas>特殊道具可以加速争取收药时间！</p>
       </div>
       <div class="btns">
         <button class="main" data-mode="challenge">开始采药</button>
@@ -363,7 +363,6 @@ const canReveal=Promise.race([
 const CFG = {
   threshold: 2027,        // 抽奖门槛分（总分 = 米数 + 药材分）
   lives: 3,               // 挑战模式命数
-  livesEndless: 6,        // 无尽模式命数
   boostEvery: 9.5,       // 首次生成时刻及后续随机间隔的基准（秒）
   boostTime: 2.6,         // 吃到「健步散」后的加速时长（秒）
   boostMul: 1.45,         // 加速时的速度倍率
@@ -384,32 +383,18 @@ const CFG = {
   rockEvery: 1.95,        // 障碍生成间隔（秒）
   rockEveryMin: 0.86,
   itemGap: 210,           // 两个物件之间至少隔多少像素
-  gateEvery: 11,          // 窄口多久出现一次
-  gateGap: 340,           // 窄口前后至少隔多少像素（比普通物件更宽）
-  chaseScore: 1500,       // 达到多少分时放狗追击
-  chaseDur: 54,           // 放狗后经过多少秒一定被追上（固定，不受窄口影响）
-  chaseStart: 46,         // 兼容参考值
-  catchTime: 100,         // 兼容参考值
-  chaseInY: 0.145,        // 放狗时园丁进场的高度（屏幕高占比，HUD 下方，一进来就看得见）
-  chaseRush: 0.70,        // 追击进度到多少后他才真的开始逼近（之前只是压在上方）
-  chaseBump: 3,           // 站着时的小幅晃动（像素），免得看着像静止贴图
-  chasePull: 1.6,         // 园丁被甩开后追回时间表的速度（1/秒）
-  stallBase: 1.2,         // 窄口第一次卡住园丁的时长（秒）
-  stallGrow: 0.02,        // 每过一秒，卡住时长再加这么多（越到后期卡得越久）
+  chaseScore: 2000,       // 米数取整后加药材分
+  chaseDur: 54,           // 风起后最长抢收时间（秒）
+  chaseInY: .18,          // 风头进场位置
+  chaseRush: .70,         // 后段逐渐逼近
+  chasePull: 1.6,         // 加速后风追近的速率
+  dashTime: 1.05,
+  dashMul: 1.8,
+  blowoutTime: 1.05,
 
   pxPerMeter: 0.040,      // 多少屏幕高算 1 米
   lanes: 5,               // 生成时对齐的列数
 };
-
-/* 窄口可行性的数学依据（为什么不会被逼死）：
-   1) 障碍物之间至少隔 itemGap(210px)，窄口前后隔 gateGap(340px)
-      —— 按 400px/s 算就是 0.85 秒反应时间，足够侧移一次；
-   2) 窄口净宽 84px 起步：玩家碰撞半径 16.8px + 篱笆 26px，
-      实际可站窗口 = 84/2 + 26 - 42.8 ≈ ±29px，永远过得去；
-   3) 园丁按时间推进：第 chaseStart 秒进场（落地就在画面里），第 catchTime 秒追上，
-      与窄口触发次数无关 —— 窄口只让他暂时落后（画面可见），不会造成必然失败，
-      也不会让玩家无限续命。
-*/
 
 const HERBS = [
   { name: "枸杞", pts: 50, kind: "berry",  color: "#c0392b" },
@@ -436,11 +421,6 @@ function computeDPR() {
 }
 function playerY() { return Math.round(Math.max(.30*H, Math.min(.46*H,safeTop+174))); }
 function chaseEntry() { return Math.round(Math.max(CFG.chaseInY*H, Math.min(playerY()-70,safeTop+100))); }
-function fitGate(o) {
-  o.gapW = Math.max(84,ST.w*.24);
-  o.left.x = o.x - o.gapW/2 - 26;
-  o.right.x = o.x + o.gapW/2 + 26;
-}
 function resize() {
   const oldW=ST.w, oldH=H, oldDPR=DPR, P=G.player, chase=G.chase;
   W=Math.max(1,innerWidth); H=Math.max(1,innerHeight);
@@ -463,21 +443,24 @@ function resize() {
     P.x=fitX(P.x);
     for (const o of G.objs) {
       o.x=fitX(o.x);o.y=anchor+(o.y-P.y)*scaleY;
-      if(o.type==="gate") fitGate(o);
     }
-    chase.x=fitX(chase.x);
+    for(const o of G.blownObjs) {
+      o.x*=scaleX; o.y*=scaleY; o.vx*=scaleX; o.vy*=scaleY;
+    }
+    chase.blowFrom*=scaleY;
     if(chase.on) {
       const nextEntry=chaseEntry();
-      const ratio=(anchor-nextEntry)/Math.max(1,P.y-chase.y0);
-      chase.gap=chase.stuck && chase.gate ? anchor-chase.gate.y+2 : 26+(chase.gap-26)*ratio;
-      chase.y=anchor-chase.gap; chase.y0=nextEntry;
+      const ratio=Math.max(1,anchor-nextEntry-26)/Math.max(1,P.y-chase.y0-26);
+      chase.gap=26+(chase.gap-26)*ratio;
+      chase.y=G.state==="blowout"?chase.y*scaleY:anchor-chase.gap;
+      chase.y0=nextEntry;
     }
     G.obstacleGapLeft*=scaleY;
     G.fx.length=0;particles.length=0;autoTargetX=null;
     resetInput();
   }
   P.y=playerY();
-  if(G.state==="pause"||G.state==="play") render();
+  if(G.state==="pause"||G.state==="play"||G.state==="blowout") render();
   if(G.state==="over") drawOverArt();
 }
 window.addEventListener("resize",resize);
@@ -536,12 +519,44 @@ function beep(f, dur, type = "sine", vol = 0.09, f2 = null) {
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(MUSIC.effects); o.start(t); o.stop(t + dur + 0.02);
 }
+// 一段复用的白噪声，分成低沉的风压和较窄、掠过耳边的高频风哨。
+let windNoise;
+function playWind(strong=false) {
+  if(!AC||MUSIC.muted||document.hidden||G.state==="pause")return;
+  if(!windNoise){
+    windNoise=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate);
+    const data=windNoise.getChannelData(0);
+    let noise=4729;
+    for(let i=0;i<data.length;i++){
+      noise=(Math.imul(1664525,noise)+1013904223)>>>0;
+      data[i]=noise/2147483648-1;
+    }
+  }
+  const t=AC.currentTime,d=strong?1.22:1.72;
+  const src=AC.createBufferSource(),env=AC.createGain();
+  src.buffer=windNoise;
+  env.gain.setValueAtTime(0,t);
+  env.gain.linearRampToValueAtTime(strong? .92:.62,t+.13);
+  env.gain.linearRampToValueAtTime(.36,t+d*.42);
+  env.gain.linearRampToValueAtTime(strong? .74:.42,t+d*.57);
+  env.gain.exponentialRampToValueAtTime(.0001,t+d);
+  for(const high of [false,true]){
+    const f=AC.createBiquadFilter();
+    f.type=high?"bandpass":"lowpass";f.Q.value=high?5:.8;
+    f.frequency.setValueAtTime(high?360:140,t);
+    f.frequency.exponentialRampToValueAtTime((high?1180:620)*(strong?1.35:1),t+d*.27);
+    f.frequency.exponentialRampToValueAtTime(high?510:210,t+d*.76);
+    f.frequency.exponentialRampToValueAtTime(high?290:84,t+d);
+    src.connect(f);f.connect(env);
+  }
+  env.connect(MUSIC.effects);src.start(t);src.stop(t+d);
+}
 const sfx = {
   pick: () => beep(880, 0.09, "sine", 0.07, 1320),
   rare: () => { beep(660, 0.1, "triangle", 0.09); setTimeout(() => beep(990, 0.14, "triangle", 0.09), 80); },
   hit:  () => beep(150, 0.26, "square", 0.10, 60),
   boost:() => beep(420, 0.18, "sawtooth", 0.05, 900),
-  bark: () => { beep(220, 0.1, "square", 0.06, 140); setTimeout(() => beep(200, 0.1, "square", 0.06, 130), 130); },
+  wind: playWind,
   over: () => { beep(320, 0.18, "triangle", 0.08); setTimeout(() => beep(220, 0.3, "triangle", 0.08), 150); },
 };
 
@@ -589,10 +604,10 @@ function scheduleMusic() {
 
 /* ---------- 状态 ---------- */
 function newChase() {
-  return {on:false, x:ST.w/2, y:-160, y0:-160, gap:0, gate:null, stuck:false, side:0};
+  return {on:false, startT:0, y:-160, y0:-160, gap:0, blowFrom:0};
 }
 const G = {
-  state: "menu",        // menu | play | over | pause
+  state: "menu",        // menu | play | blowout | over | pause
   mode: "challenge",
   t: 0,                 // 本局时间
   scroll: 0,            // 地面滚动累计（px）
@@ -605,9 +620,10 @@ const G = {
   shield: false,        // 农：护盾（免疫一次伤害）
   powerN: 0,            // 特殊道具轮换计数
   spawnPowerT: 0,
-  stall: 0,             // 园丁被卡住的剩余时间
+  dashT: 0,             // 破盾弹射剩余时间
+  blowT: 0,
+  blownObjs: [],        // 离地后只参与演出，不再碰撞
   spawnBoostT: 0,
-  spawnGateT: 0,
   obstacleGapLeft: 0, // 障碍物间距余量（像素）
   inv: 0,
   slowT: 0,
@@ -884,13 +900,13 @@ function powerArt(kind) {
   ctx.fillText(txt,1,-2);
 }
 function printIcons() {
-  const kinds = {pod:"leaf",hay:"haystack",fence:"fence",grain:"stick"};
+  const kinds = {pod:"leaf",hay:"haystack",gourd:"gourd",grain:"stick"};
   document.querySelectorAll("[data-icon]").forEach(c=>{
     c.width = c.height = 224;
     withCanvas(c,()=>{
       ctx.translate(112,112);ctx.scale(3.65,3.65);
       const k=kinds[c.dataset.icon];
-      if(ROCKS.includes(k)) rockArt(k); else herbArt(k);
+      if(k==="gourd")gourdArt(); else if(ROCKS.includes(k))rockArt(k); else herbArt(k);
     });
   });
 }
@@ -910,7 +926,9 @@ function drawOverArt() {
   c.width=width;c.height=Math.round(width/2);
   g.imageSmoothingQuality="high";
   const rowHeight=endings.naturalHeight/3;
-  g.drawImage(endings,0,rowHeight*endingRow,endings.naturalWidth,rowHeight,0,0,c.width,c.height);
+  // 第三格顶部留出一个 WebP 宏块，隔开前两格的原始色度边界。
+  const inset=endingRow===2?16:0;
+  g.drawImage(endings,0,rowHeight*endingRow+inset,endings.naturalWidth,rowHeight-inset,0,0,c.width,c.height);
 }
 
 /* ---------- 田垄：确定性笔触只在瓦片失效时重绘 ---------- */
@@ -1018,6 +1036,11 @@ function buildGroundTile() {
 function drawGround() {
   if(!groundTile)buildGroundTile();
   ctx.save();ctx.setTransform(1,0,0,1,0,0);
+  if(G.state==="blowout"){
+    const j=G.shake*DPR*.6;
+    ctx.translate(-j+rand(-j,j),-j+rand(-j,j));
+    ctx.scale(1+2*j/cv.width,1+2*j/cv.height);
+  }
   const height=groundTile.height;
   for(let y=-Math.round(G.scroll/TILE_H*height);y<cv.height;y+=height)ctx.drawImage(groundTile,0,y);
   ctx.restore();
@@ -1031,7 +1054,7 @@ function hat() {
     wash(-13,-9,13,9,"#fff2ac","#e6ac4f","#b06321"),2.25);
   for(let i=-10;i<=10;i++) {
     const x=i*2.55,y=9.6-i*i*.068;
-    line(`M0 -15 Q${x*.72} -6 ${x} ${y}`,i%3?.66:1.1,"#76421caa");
+    line(`M0 -15 Q${x*.72} -6 ${x} ${y}`,i%3? .66:1.1,"#76421caa");
   }
   for(let i=1;i<=7;i++) {
     const x=i*3.65,y=-15+i*2.47;
@@ -1042,7 +1065,7 @@ function hat() {
   oval(0,-14,4,2.4,"#ad6828",1.4);
 }
 // 背篓只在斗笠后沿和肩膀外侧露出，篓口的作物随篓身整体摆动。
-function basket() {
+function basket(empty=false) {
   const weave="M-21 -20Q0 -16 21 -20L18 9Q0 15 -18 9Z";
   shape(weave,wash(-20,0,20,0,"#a4511b","#f1b957","#ffd887","#ad5e20"),2.25);
   for(let i=-4;i<=4;i++){
@@ -1054,16 +1077,18 @@ function basket() {
     for(const x of [-16,-11,11,16])oval(x,y+2.35,1.5,.83,"#ffe79d");
   }
   oval(0,-20,21,4.6,"#69401a",2);
-  blade(-9,-19,-.36,.92);blade(4,-18,.2,1.13);blade(10,-18,1.04,.80);
-  at(-14,-19,-.58,.54,wheatEar);
-  at(-10,-19,-.26,.59,wheatEar);
-  at(12,-27,.08,.48,peaPod);
-  at(0,-27,-.1,.43,berries);
+  if(!empty){
+    blade(-9,-19,-.36,.92);blade(4,-18,.2,1.13);blade(10,-18,1.04,.80);
+    at(-14,-19,-.58,.54,wheatEar);
+    at(-10,-19,-.26,.59,wheatEar);
+    at(12,-27,.08,.48,peaPod);
+    at(0,-27,-.1,.43,berries);
+  }
   line("M-21 -20Q0 -13 21 -20",4.4);
   line("M-21 -20Q0 -13 21 -20",2.1,"#f7bf5f");
   line("M-17 -21l1 4 M16 -17l1 -4",1.3,"#965023");
 }
-function runnerFace() {
+function runnerFace(startled=false) {
   // 上方的发际和檐影衬出眼睛，嘴和下巴都朝向屏幕下方。
   oval(0,-3,16,14,"#32251d",2.1);
   for(const s of [-1,1])oval(s*14,2,3.4,4.1,"#ed9d6c",1.65);
@@ -1072,12 +1097,17 @@ function runnerFace() {
   shape("M-15 0Q-18 -12 -10 -14Q8 -19 15 -10L15 0L11 -7L9 -5L6 -9Q2 -5 -3 -5L-1 -9Q-6 -5 -12 -5Z","#30241d",1.35);
   for(const s of [-1,1]) {
     ctx.save();ctx.scale(s,1);
-    line("M3 -3.3Q6 -5.1 9 -4",1.55);
+    line(startled?"M3 -4Q6 -6 10 -2":"M3 -3.3Q6 -5.1 9 -4",1.55);
     oval(6.1,.4,2.1,3.05,"#291e18");
     oval(5.55,-.8,.85,.93,"#fffdf1");
     oval(9.4,4.4,3.05,1.86,"#f47756");
     line("M8 4.7l.8 -1 M10 4.8l.8 -1",.72,"#ffc083");
     ctx.restore();
+  }
+  if(startled){
+    oval(0,6.7,3,3.5,"#65201b",1.2);
+    oval(0,8.4,1.9,.9,"#ff9777");
+    return;
   }
   shape("M-3.6 4.5Q0 5.6 3.6 4.5C3.5 10.3 -3.6 10.3 -3.6 4.5Z","#852516",1.25);
   oval(0,7.3,1.95,.89,"#ff8974");
@@ -1125,7 +1155,7 @@ function runnerArm(side,swing) {
   ctx.restore();
 }
 function drawRunner(p) {
-  const t=p.phase,v=Math.sin(t);
+  const t=p.phase,v=Math.sin(t),flying=G.state==="blowout";
   // 贴边时侧身收篓，不动人物的物理坐标和碰撞半径。
   const left=clamp((44-p.x)/18,0,1),right=clamp((44-ST.w+p.x)/18,0,1);
   const tilt=p.lean*(1-.8*(left+right));
@@ -1133,7 +1163,7 @@ function drawRunner(p) {
   ctx.rotate(tilt*.13+v*.024);
   at(6-tilt*2-v*1.45-right*9,-12+Math.cos(t*2)*1.2,.10-v*.066,1,()=>{
     ctx.scale(1.08,1);
-    blit(part("basket",basket),0,0);
+    blit(flying&&G.blowT>.12?part("emptyBasket",()=>basket(true)):part("basket",basket),0,0);
   });
   // 围巾的尾端在身后，左右移动时随惯性朝另一侧飘。
   at(-9,4,.14*Math.sin(t+.6)+tilt*.27,1-left*.16,()=>{
@@ -1147,38 +1177,27 @@ function drawRunner(p) {
   blit(part("jacket",runnerJacket),0,1);
   for(const side of [-1,1])if(v*side<0)runnerArm(side,-v*side);
   at(tilt*1.3,-7+Math.sin(t*2)*.65,-tilt*.065-v*.034,1,()=>{
-    blit(part("face",runnerFace),0,0);
-    at(-1,-14.7,Math.cos(t)*.045,.97,()=>{
+    blit(flying?part("startled",()=>runnerFace(true)):part("face",runnerFace),0,0);
+    at(-1,flying?-21:-14.7,Math.cos(t)*.045+(flying?-.23:0),.97,()=>{
       ctx.scale(1,.68);
       blit(part("hat",hat),0,0);
     });
   });
 }
 
-function gardenerLimbs(phase) {
-  for(const s of [-1,1]) {
-    const v=phase*s;
-    at(7*s,9,-.22*s+.13*v,1,()=>{
-      const dy=13+v*5;
-      shape(`M-6 0H6L5 ${dy}Q3 ${dy+4} -5 ${dy}Z`,"#2f3a47",2);
-      line(`M-3 ${dy-2}l6 1`,3.6,"#f1cc98");
-      oval(0,dy+3,5,4,v<0?"#dcaa6e":"#473b2b",2);
-      line(`M-3 ${dy+3}l6 1`,1.3,"#ecd5ae");
-    });
-    at(12*s,-6,-s*(.47+v*.31+(G.chase.stuck?1.3:0)),1,()=>{
-      shape("M-4 0Q0 -6 5 0L6 12L-5 13Z","#b74b2c",2);
-      oval(0,17,4.7,5,"#f1b579",1.9);
-      shape("M-5 10L6 9L6 14L-5 15Z","#f4d4a7",1.6);
-    });
-  }
-}
 function shadow(x,y,r) {
   oval(x+1,y+1,r, r*.31,"#62451724");oval(x,y,r*.73,r*.23,"#54351338");
 }
 function drawPlayer() {
   const p=G.player,t=p.phase,v=Math.sin(t), leap=Math.abs(v)*3.3;
-  shadow(p.x,p.y+31,23);
+  if(G.state!=="blowout")shadow(p.x,p.y+31,23);
   ctx.save();ctx.translate(p.x,p.y-leap);
+  if(G.state==="blowout"){
+    const t=G.blowT;
+    ctx.translate(Math.sin(t*12)*14,H*(1.2*t*t-.24*t));
+    ctx.rotate(.29*Math.sin(t*16)-t*.65);
+  }
+  if(G.dashT>0)drawDash();
   if(G.shield){
     const h=34+Math.sin(G.t*6)*1.4;
     oval(0,0,h,h+5,"#ffe97b2e",3,"#ca8617");
@@ -1187,7 +1206,7 @@ function drawPlayer() {
     for(let i=0;i<4;i++){ctx.rotate(Math.PI/2);spark(0,h+2,6,"#fff595");}
     ctx.restore();
   }
-  if(G.boostT||G.cabT){
+  if(G.boostT||G.cabT||G.dashT){
     const col=G.cabT?"#278bd6":"#e58412";
     for(let i=-2;i<=2;i++){
       const x=i*13,y=-34-14*Math.sin(t*1.5+i);
@@ -1199,72 +1218,159 @@ function drawPlayer() {
   drawRunner(p);
   ctx.restore();
 }
-function gardenerHead(stuck) {
-  oval(0,0,14,13,"#f4b578",2.2);
-  for(const s of [-1,1]) {
-    oval(s*13,1.5,2.8,3.6,"#eea465",1.5);
-    oval(s*8,4,3,2,"#ea8253");
-    at(s*5,0,s*-.32,1,()=>{
-      line("M-3 -3h6",2);
-      if(stuck)line("M-2 -1l4 4 M-2 3l4 -4",1.6);
-      else oval(0,.5,1.6,2.2,INK);
-    });
-  }
-  oval(0,9,3.9,2.8,"#94251c",1.3);
-  shape("M0 4Q-7 2 -10 9Q-5 10 0 7Q6 11 10 8Q5 3 0 4Z",INK);
-  oval(0,3,3,2,"#e8955f");
-  shape("M-22 -5 Q-24 -10 -13 -11 L-10 -20 Q-1 -25 10 -20 L13 -11 Q26 -11 22 -6 Q6 -1 -22 -5Z",wash(-12,-19,12,-6,"#ffdc85","#cf8c37"),2.3);
-  line("M-12 -13Q0 -10 12 -13",4,"#7f3722");
-  line("M-18 -7Q-1 -5 18 -8 M-7 -17l4 -3 M0 -16l4 -4",1.25,"#ffe298");
+/* ---------- 风纹与碎叶。长笔触只绘制一次，逐帧错位叠印 ---------- */
+function gustInk(){
+  // 从干笔细线过渡到卷锋处的留白，坐标压进通用精灵的 100 × 100 范围。
+  ctx.scale(.47,.47);
+  shape("M41 -105C51 -51 -58 -15 -41 51C-30 96 47 95 44 53C42 24 1 24 3 49C3 60 21 65 23 48C18 58 10 54 10 47C13 30 37 39 36 53C33 82 -21 77 -26 48C-36 -2 67 -49 41 -105Z",
+    wash(-12,-97,9,87,"#b7e8eb00","#c7e5dd91","#ffffefda","#f9ffff60"));
+  shape("M39 -94C45 -42 -35 -12 -35 39Q-32 75 6 78C-17 75 -24 59 -24 43C-26 5 51 -46 39 -94Z","#fffceaac");
+  shape("M-52 51C-27 119 73 79 41 35C78 78 -26 129 -52 51Z","#efffffec");
+  line("M28 -88C27 -39 -68 -12 -46 52C-27 105 61 85 45 41C34 12 -14 26 3 53",2,"#f1ffffe6");
+  line("M10 -68C-5 -37 -63 -11 -56 31M24 -59Q18 -46 -1 -32M-45 65Q-24 99 22 88",1.4,"#fff9ded9");
+  line("M46 -76C33 -27 -28 4 -19 52Q-9 78 23 65M17 -18Q-10 13 -12 30",2.3,"#a6d2d2bd");
+  line("M-49 66Q-24 102 13 94M-21 14Q-37 38 -20 62M13 33C29 26 44 42 39 54",1.1,"#fffefa");
+  for(let i=0;i<9;i++)oval(-51+i*2.4,55+i*3.6,1+i%2,.6,"#ffffebcc",0,INK,.8);
 }
-function dogHead(stuck) {
-  shape("M-12 2 Q-16 -13 -2 -13 C11 -16 17 -3 12 6 Q1 17 -12 2Z",
-    wash(-10,-10,10,7,"#ffe084","#ed992e","#c9681e"),2);
-  for(const s of [-1,1]){
-    ctx.save();ctx.scale(s,1);
-    shape("M9 -9 Q14 -13 17 -6 Q18 3 13 3 Q9 2 9 -9Z","#a85a1e",1.9);
-    if(stuck)line("M3 -1q2 -4 5 -1",1.6);
-    else {oval(5,-2,1.9,2.6,INK);oval(5,-3,.65,.75,"white");}
+function driftLeaf(green){
+  shape("M-12 1Q-8 -8 3 -4L1 -3L13 -3Q5 9 -7 4Z",
+    green?"#90ae42":"#efb327",1.45,green?"#344935":"#75431a");
+  shape("M-10 0Q-5 -6 10 -3Q2 -2 -10 1Z",green?"#d1e684":"#ffe481");
+  line("M-16 4Q-8 0 9 -2M-4 1L1 3",1,green?"#365628":"#965019");
+}
+function strawInk(){
+  shape("M-20 5Q-6 -6 20 -4Q-3 -2 -17 7Z","#ffdb6a",1,"#996327");
+  line("M-13 6Q-2 -2 10 0M-18 2Q-10 -6 6 -6",.95,"#fff4b2");
+}
+const streak=new Path2D("M0 0Q-23 -30 6 -119Q-16 -43 0 0M-7 -19Q-18 -55 -2 -86Q-15 -50 -7 -19");
+function drawWind(w){
+  const full=G.state==="blowout",c=G.chase,y=c.y;
+  if(y < -60)return;
+  const time=G.t+G.blowT,depth=Math.max(0,y),end=Math.min(y+48,H+20);
+  const pressure=full?1:clamp(1-c.gap/G.player.y,0,1);
+  ctx.save();
+  ctx.globalAlpha=full?1:clamp((G.t-c.startT)*5,.28,1)*clamp((y+60)/100,0,1);
+  ctx.fillStyle=wash(0,0,0,Math.max(10,end),"#203e48fa","#436772e5","#6b9094c4","#abc5bba8","#c2d5cf00");
+  ctx.fillRect(-20,-20,w+40,end+20);
+  ctx.fillStyle=wash(0,0,w,0,"#162e4199","#34505914","#52636700","#34505914","#162e4199");
+  ctx.globalAlpha*=pressure;
+  ctx.beginPath();
+  ctx.moveTo(-20,-20);ctx.lineTo(w+20,-20);ctx.lineTo(w+20,y);
+  ctx.quadraticCurveTo(w*.5,y-57,-20,y);ctx.fill();
+  ctx.restore();
+  // 风头的横向雾带有两层波峰，第一层定位于实际判定线。
+  ctx.save();
+  const fade=full?1:clamp((G.t-c.startT)*4,.14,1)*clamp((y+55)/80,0,1);
+  ctx.globalAlpha=fade;
+  for(let j=0;j<2;j++){
+    ctx.beginPath();ctx.moveTo(-24,y-78);
+    for(let x=-24;x<w+94;x+=84){
+      const v=y+Math.sin(x*.035+time*7+j*3)*11-j*14;
+      ctx.quadraticCurveTo(x+36,v+21,x+84,v-7);
+    }
+    ctx.lineTo(w+160,y-78);ctx.closePath();
+    ctx.fillStyle=wash(0,y-78,0,y+21,"#85acbc00","#89b5c468","#ffffe9a6");
+    ctx.fill();
+  }
+  const gust=part("gust",gustInk);
+  // 风头的卷锋彼此错开，后排转成更长、更疏的斜向笔触。
+  for(let row=0;row<=Math.floor(depth/157);row++){
+    const pitch=row?192:119;
+    for(let i=-1;i<w/pitch+1;i++){
+      const k=i*7+row*11,phase=time*3.4+k*2.18;
+      const px=43+i*pitch+Math.sin(phase)*25+(row%2)*88;
+      const py=y-row*157-67+Math.cos(phase)*12+(row?Math.sin(k*2.7)*59:0);
+      const size=(row?245:186)+(row?89:45)*Math.sin(k*1.14+time*2);
+      ctx.save();ctx.translate(px,py);
+      ctx.rotate((row? .54:.27)*Math.cos(phase)+.26*Math.sin(k));
+      ctx.scale(k%2?-1:1,row?1.34:1);
+      ctx.globalAlpha=fade*(row? .27+.14*Math.cos(k):.85);
+      blit(gust,0,0,size);ctx.restore();
+    }
+  }
+  // 用固定相位让叶片在不同帧率下保持相同轨迹，不逐帧分配粒子。
+  const span=full?H+90:c.y0+102;
+  const n=Math.min(270,Math.ceil(w/390*(full?104:34)));
+  const straw=part("straw",strawInk),green=part("green",()=>driftLeaf(true)),gold=part("gold",()=>driftLeaf(false));
+  for(let i=0;i<n;i++){
+    const speed=(full?660:264)+i%7*47;
+    const u=(i*.618034+(full?G.blowT:G.t-c.startT)*speed/span)%1;
+    const x=((i*.38197+i*i*.0673)%1)*w+19*Math.sin(time*7+i*6.76);
+    const py=u*span-32;
+    if(py>y+35)continue;
+    ctx.save();ctx.translate(x,py);
+    ctx.globalAlpha=fade*Math.min(1,(1-u)*7,(y+35-py)/33);
+    if(i%3!==1){
+      ctx.save();ctx.rotate(Math.sin(i)*.37);ctx.scale(.65+i%4*.3,.46+i%5*.16);
+      paint(streak,i%2?"#fffee5cb":"#edfaffac");ctx.restore();
+    }
+    ctx.rotate(time*(i%2?6:-8)+i*3.6);
+    ctx.scale(1,.35+.65*Math.abs(Math.sin(i+time*6)));
+    blit(i%3===0?straw:i%2?green:gold,0,0,44+i%6*13);
     ctx.restore();
   }
-  shape("M-4 5 Q-1 22 4 10 L5 4Z","#ff7564",1.55);
-  oval(0,4,8,4.6,"#fff3ce");
-  oval(0,2,3.4,2.4,INK);
-  line("M-5 6Q-2 8 0 5 Q2 8 5 6",1.2);
+  ctx.restore();
 }
-function drawChase() {
-  const c=G.chase, stuck=c.stuck,v=Math.sin(G.t*(stuck?34:13)), d=Math.sin(G.t*18);
-  const x=clamp(c.x+v*(stuck?5:1),26,ST.w-26);
-  const sign=x<76?1:x>ST.w-76?-1:c.side||-1;
-  c.side=sign;
-  const dx=sign*(49+d*2), dy=stuck?5:13+d*3;
-  ctx.save();ctx.translate(x,c.y);
-  shadow(0,27,21);shadow(dx,dy+18,18);
-  at(0,-Math.abs(v)*2,stuck?v*.28:v*.064,1.04,()=>{
-    gardenerLimbs(v);
-    shape("M-12 -5 Q0 -10 12 -5 L14 15 L-12 15Z","#ae4a2b",2.2);
-    line("M-11 10L12 10 M0 -1V10",2.8,"#63351c");
-    line("M-5 12L-8 19 M-5 12L-3 17",2,"#ead9aa");
-    at(0,-10,stuck?v*.28:0,1,()=>blit(part("gardener"+stuck,()=>gardenerHead(stuck)),0,0));
-  });
-  const leash=`M${sign*16} ${stuck?-8:10} Q${dx*.67} ${dy+13+v*4} ${dx} ${dy+6}`;
-  line(leash,3.6);line(leash,1.5,"#bd4124");
-  at(dx,dy,d*.08,1.09,()=>{
-    const tail=`M${sign*7} 0 Q${sign*(24+d*4)} -12 ${sign*15} -19`;
-    line(tail,7);line(tail,3.7,"#f6b949");
-    for(const s of [-1,1])oval(s*10,7-d*s*6,4,5,"#eea33a",1.8);
-    oval(0,1,11,13,"#e49a3c",2);
-    for(const s of [-1,1])oval(s*7,12+d*s*5,4,5,"#ffdf98",1.8);
-    line("M-9 6Q0 11 9 7",4,"#bf241b");oval(0,10,2,2,"#ffdf46",1);
-    blit(part("dog"+stuck,()=>dogHead(stuck)),0,-3);
-  });
-  if(stuck){
-    for(let i=0;i<3;i++) spark((i-1)*22,-38+v*(i-1)*5,6,"#ffce2c");
-    const bx=clamp(-sign*43,22-x,ST.w-22-x);
-    caption("卡住",bx,6,"#9b2814",15);
-    line("M-25 -13l-6 -4 M-23 -17l-3 -7 M23 -14l7 -2",2.3,"#ab301d");
+function drawBlown(){
+  for(const o of G.blownObjs){
+    if(o.t<=0)continue;
+    const rise=Math.min(o.t*6,1),s=o.size*(1+rise*.22);
+    ctx.save();ctx.translate(o.x,o.y);
+    // 飞过人物后迅速淡出，以免与下方仍然能拾取或碰撞的物件混淆。
+    if(G.state!=="blowout")ctx.globalAlpha=clamp(1-(o.y-G.player.y+20)/(H*.25),.12,1);
+    ctx.save();ctx.rotate(-Math.atan2(o.vx,Math.max(o.vy,1)));
+    ctx.scale(s*1.45,s*rise);
+    paint(streak,"#fff9dcb0");ctx.restore();
+    ctx.rotate(o.a);
+    const r=25*s;
+    ctx.beginPath();
+    ctx.arc(0,0,r,.25,2.7);ctx.moveTo(-r,0);ctx.arc(0,0,r,Math.PI,5.4);
+    ink(2,"#fffee8e0");ctx.stroke();
+    blit(sprite(o.key),0,0,100*s);
+    ctx.restore();
+  }
+}
+function drawDash(){
+  const u=1-G.dashT/CFG.dashTime;
+  ctx.save();ctx.globalAlpha=Math.min(1,G.dashT*4);
+  for(let j=-3;j<=3;j++){
+    ctx.save();ctx.translate(j*12,21);ctx.rotate(-j*.043);
+    ctx.scale(1.8,1.3+.37*Math.sin(j+G.t*26));paint(streak,"#fff197");ctx.restore();
+  }
+  if(u<.5){
+    ctx.globalAlpha=1-2*u;
+    const r=32+122*u;
+    oval(0,0,r,r*.89,null,5,"#ed9917");
+    oval(0,0,r-2,r*.89-2,null,3,"#fff6a7");
+    ctx.rotate(u*2);
+    for(let i=0;i<12;i++){
+      ctx.rotate(Math.PI/6);spark(0,r+i%3*6,6,"#fff8a1");
+    }
   }
   ctx.restore();
+}
+// 宽屏时让终场风暴越出田垄，覆盖两侧画卷。平时不占用全屏画布。
+const stormCanvas=document.createElement("canvas");
+stormCanvas.style.cssText="position:fixed;inset:0;width:100%;height:100%;pointer-events:none";
+function renderBlowout(){
+  if(!stormCanvas.isConnected)cv.after(stormCanvas);
+  const scale=Math.min(DPR,Math.sqrt(PIXEL_BUDGET/(W*H)));
+  const w=Math.round(W*scale),h=Math.round(H*scale);
+  if(stormCanvas.width!==w||stormCanvas.height!==h){
+    stormCanvas.width=w;stormCanvas.height=h;
+  }
+  withCanvas(stormCanvas,()=>{
+    ctx.setTransform(w/W,0,0,h/H,0,0);
+    ctx.clearRect(0,0,W,H);
+    ctx.save();
+    ctx.translate(rand(-1,1)*G.shake*.6,rand(-1,1)*G.shake*.5);
+    drawWind(W);
+    ctx.translate(ST.x,0);
+    drawParticles(false);
+    drawBlown();
+    drawPlayer();
+    ctx.restore();
+  });
 }
 
 /* ---------- 道具反馈与脚下尘土：固定上限，复用过期粒子 ---------- */
@@ -1281,7 +1387,7 @@ function burst(x,y,color,n=12,kind="spark") {
 }
 function moveParticles(dt) {
   dustT-=dt;
-  if(dustT<=0) {
+  if(dustT<=0 && G.state==="play") {
     dustT=.068;
     burst(G.player.x+Math.sign(Math.sin(G.player.phase))*9,G.player.y+21,
       G.cabT?"#9bedff":G.boostT?"#ffcc48":"#fff1bf",2,G.cabT||G.boostT?"spark":"dust");
@@ -1328,30 +1434,14 @@ function glow(x,y,key,t) {
     spark(x+Math.cos(a)*26,y+Math.sin(a)*20,3+Math.sin(t+i),"#fffadc");
   }
 }
-function drawGate(o) {
-  for(const seg of [o.left,o.right]) {
-    shadow(seg.x,o.y+16,25);
-    blit(sprite("fence"),seg.x,o.y);
-  }
-  if(o.passed)return;
-  const r=o.gapW*.5;
-  ctx.save();ctx.translate(o.x,o.y);
-  ctx.fillStyle=wash(0,-46,0,44,"#ffffcd00","#ffffd6dd","#ffffcc00");
-  ctx.fillRect(-r,-46,2*r,90);
-  for(const s of [-1,1]){
-    ctx.save();ctx.scale(s,1);
-    ctx.translate(r-11+Math.sin(G.t*7)*3,0);
-    shape("M0 -11 L-11 0 L0 11 L6 11 L-4 0 L6 -11Z","#1c6841",2,"#ffffdb");
-    ctx.restore();
-  }
-  ctx.restore();
+function objectKey(o) {
+  return o.type==="rock"?o.data.type:o.type==="herb"?o.data.kind:o.type==="boost"?"gourd":o.kind;
 }
 function drawObject(o) {
-  if(o.type==="gate"){drawGate(o);return;}
   if(o.type==="rock"){
     shadow(o.x,o.y+17,25);blit(sprite(o.data.type),o.x,o.y);return;
   }
-  const herb=o.type==="herb",key=herb?o.data.kind:o.type==="boost"?"gourd":o.kind;
+  const herb=o.type==="herb",key=objectKey(o);
   const t=G.t*3+o.seed, y=o.y+Math.sin(t)*2.5, rare=herb&&o.data.rare;
   shadow(o.x,o.y+20,herb?17:22);
   if(!herb||rare)glow(o.x,y,key,t);
@@ -1379,7 +1469,7 @@ function drawHUD() {
   ctx.translate(0,top);
   ctx.fillStyle=wash(0,0,0,compact?59:76,"#fff7df","#fcf0cf","#fcf0cfef","#fcf0cf00");
   ctx.fillRect(0,-top,w,top+80);
-  const count=G.mode==="challenge"?CFG.lives:CFG.livesEndless;
+  const count=CFG.lives;
   const step=Math.min(25,(mid-Math.min(w*.17,67)-23)/count),scale=Math.min(1.1,step/23);
   for(let i=0;i<count;i++)heart(12+step*(i+.5),21,i<G.lives,scale);
   const score=Math.floor(G.meters)+G.herbPts;
@@ -1400,8 +1490,7 @@ function drawHUD() {
   ctx.textAlign="center";ctx.fillText(Math.floor(G.meters)+" m",mid,compact?52:56);
   let y=49;
   function status(text,color,frac) {
-    // 追兵贴右侧时将较低的状态条移到空着的左侧。
-    const x=G.chase.on && G.chase.x>w-125 && y>60 ? 46 : w-46;
+    const x=w-46;
     roundRect(x-37,y,74,20,5);ctx.fillStyle="#fff4d8f5";ctx.fill();
     ink(1,color);ctx.stroke();
     ctx.font="700 12px 'Microsoft YaHei',sans-serif";ctx.fillStyle=color;
@@ -1417,33 +1506,30 @@ function drawHUD() {
   if(AUTO)caption("AUTO "+Math.floor(G.meters)+"m +"+G.herbPts+" = "+score+"  t="+G.t.toFixed(0)+"s",mid,H-31,"#92311a",12);
 }
 function render() {
-  if(G.state!=="play"&&G.state!=="pause")return;
+  if(G.state!=="play"&&G.state!=="pause"&&G.state!=="blowout")return;
   ctx.setTransform(cv.width/ST.w,0,0,cv.height/H,0,0);
   ctx.save();
   drawGround();
-  if(G.shake>0)ctx.translate(rand(-G.shake,G.shake)*.4,rand(-G.shake,G.shake)*.4);
-  if(G.chase.on) {
-    const danger=clamp(1-(G.player.y-G.chase.y)/230,0,1);
-    if(danger>.05){
-      ctx.globalAlpha=danger;
-      ctx.fillStyle=wash(0,30,0,210,"#b0392d8a","#b0392d00");
-      ctx.fillRect(0,0,ST.w,210);ctx.globalAlpha=1;
-    }
+  if(G.state==="blowout"){
+    ctx.restore();
+    renderBlowout();
+    return;
   }
+  if(G.shake>0)ctx.translate(rand(-G.shake,G.shake)*.4,rand(-G.shake,G.shake)*.4);
   // 边道有物件经过时，只淡化按键图案，触摸热区始终保持不变。
   let fadeLeft=false,fadeRight=false;
   for(const o of G.objs) {
     if(o.y<-55||o.y>H+55)continue;
     drawObject(o);
     if(ST.x<104&&Math.abs(o.y-padY)<82){
-      if((o.left||o).x<104)fadeLeft=true;
-      if((o.right||o).x>ST.w-104)fadeRight=true;
+      if(o.x<104)fadeLeft=true;
+      if(o.x>ST.w-104)fadeRight=true;
     }
   }
   padL.classList.toggle("clear-lane",fadeLeft);
   padR.classList.toggle("clear-lane",fadeRight);
   drawParticles(true);
-  if(G.chase.on) drawChase();
+  if(G.chase.on){drawWind(ST.w);drawBlown();}
   drawPlayer();
   drawParticles(false);
   for(const f of G.fx) {
@@ -1463,8 +1549,7 @@ function openLane(y,jitter=0) {
     let room=Infinity;
     for(const o of G.objs) {
       if(Math.abs(o.y-y)>82)continue;
-      if(o.type==="gate")room=Math.min(room,Math.abs(x-o.x)-o.gapW/2-52);
-      else room=Math.min(room,Math.abs(x-o.x));
+      room=Math.min(room,Math.abs(x-o.x));
     }
     if(room>=61)return x;
     if(room>clearance){best=x;clearance=room;}
@@ -1492,15 +1577,9 @@ function spawnPower() {
   const kind = (G.powerN++ % 2 === 0) ? "cab" : "nong";
   G.objs.push({ type: "power", kind, x: clamp(openLane(H+80),33,ST.w-33), y: H + 80, r: 30, seed: rand(0, 6) });
 }
-// 窄口：两段篱笆中间留一道缝，从缝里钻过去能把园丁卡住
-function spawnGate() {
-  const o={type:"gate",x:rand(ST.w*.32,ST.w*.68),y:H+90,r:0,passed:false,
-    left:{r:26,type:"fence"},right:{r:26,type:"fence"}};
-  fitGate(o);
-  G.objs.push(o);
-}
 function toast(msg) {
   const el = document.getElementById("toast");
+  el.classList.remove("hidden");
   el.textContent = msg; el.style.opacity = 1;
   clearTimeout(el._t);
   el._t = setTimeout(() => el.style.opacity = 0, 1800);
@@ -1516,11 +1595,12 @@ function start(mode) {
   G.player.phase=0;G.player.lean=0;particles.length=0;dustT=0;
   G.t = 0; G.scroll = 0; G.meters = 0; G.herbs = 0; G.herbPts = 0;
   G.lives = CFG.lives;
-  G.boostT = 0; G.inv = 0; G.slowT = 0; G.shake = 0; G.stall = 0;
+  G.boostT = 0; G.inv = 0; G.slowT = 0; G.shake = 0; G.dashT = G.blowT = 0;
+  G.blownObjs.length = 0;
   G.cabT = 0; G.shield = false; G.powerN = 0;
   G.spawnPowerT = CFG.powerEvery * 0.55;
   G.spawnHerbT = 0.5; G.spawnRockT = 1.4;
-  G.spawnBoostT = CFG.boostEvery; G.spawnGateT = CFG.gateEvery + 6;
+  G.spawnBoostT = CFG.boostEvery;
   G.obstacleGapLeft = 0;
   G.objs.length = 0; G.fx.length = 0;
   G.chase = newChase();
@@ -1548,7 +1628,7 @@ function gameOver(caught) {
   document.getElementById("rDist").textContent = Math.floor(G.meters);
   document.getElementById("rHerb").textContent = G.herbs;
   document.getElementById("rBest").textContent = "本机最高得分 " + best;
-  document.getElementById("overKicker").textContent = caught ? "被老张追上了" : "药材篓翻了";
+  document.getElementById("overKicker").textContent = caught ? "药材被风吹走了" : "药材篓翻了";
 
   const v = document.getElementById("verdict");
   if (score >= CFG.threshold) {
@@ -1564,7 +1644,7 @@ function gameOver(caught) {
   clearTimeout(overGuardTimer);
   overGuardTimer = setTimeout(() => overBtns.classList.remove("guard"), 700);
   document.getElementById("over").classList.remove("hidden");
-  endingRow=score>=CFG.threshold?0:caught?2:1;
+  endingRow=caught?2:score>=CFG.threshold?0:1;
   drawOverArt();
 }
 
@@ -1614,7 +1694,7 @@ function codeOf(e) {
   return e.code||({a:"KeyA",d:"KeyD",m:"KeyM"}[e.key.toLowerCase()]||e.key);
 }
 window.addEventListener("keydown",e=>{
-  if(!booted)return;
+  if(!booted||G.state==="blowout")return;
   if(e.metaKey||e.altKey||e.ctrlKey||e.isComposing)return;
   const k=codeOf(e);
   if(e.repeat&&["Escape","KeyM","Enter","Space"].includes(k)) {e.preventDefault();return;}
@@ -1684,7 +1764,7 @@ function readBest() {
 }
 let sessionBest=readBest();
 
-// 加速现在只来自地图上的「健步散」，吃到即触发
+// 「健步散」拾取即触发
 function grantBoost() {
   if (G.state !== "play") return;
   G.boostT = CFG.boostTime;
@@ -1708,25 +1788,118 @@ function grantPower(kind) {
   sfx.rare();
 }
 
-// 统一扣血入口：CAB 期间免伤，护盾顶一次，其余正常掉一颗心
-function hurtPlayer() {
-  if (G.cabT > 0) return false;
-  if (G.shield) {
-    G.shield = false;
-    burst(G.player.x,G.player.y,"#ffec85",17);
-    G.inv = CFG.invincible * 0.6;
-    G.shake = 6;
-    G.fx.push({ x: G.player.x, y: G.player.y - 26, txt: "盾挡住", life: 0.9, color: "#b8860b" });
-    beep(520, 0.12, "triangle", 0.06, 300);
-    return false;
+/* ---------- 风头按世界距离推进，飞离田地的物件单独积分 ---------- */
+function checkWind(){
+  if(Math.floor(G.meters)+G.herbPts<CFG.chaseScore)return;
+  const c=G.chase;
+  c.on=true;c.startT=G.t;c.y0=chaseEntry();
+  c.y=0;c.gap=G.player.y;
+  sfx.wind();
+  toast("起大风了！快抢收");
+}
+function advanceWind(dt,speed,nominal){
+  const c=G.chase,elapsed=G.t-c.startT;
+  if(c.gap<=26||elapsed>=CFG.chaseDur){beginBlowout();return;}
+  const k=clamp((elapsed/CFG.chaseDur-CFG.chaseRush)/(1-CFG.chaseRush),0,1);
+  const target=lerp(G.player.y-c.y0,12,k**4);
+  const boosting=G.cabT||G.boostT||G.dashT;
+  const pull=CFG.chasePull*(1+4*k*k)*(boosting ? .2 : 1);
+  // 风头在 0.4 秒内从顶边压入，加速产生的距离在进场期间也保留。
+  const remaining=Math.max(0,1-elapsed/.4)**2;
+  const previous=Math.max(0,1-(elapsed-dt)/.4)**2;
+  const recover=clamp((c.gap-target-c.y0*previous)*pull,-H*.55,H*.55);
+  c.gap+=(speed-nominal-recover)*dt+c.y0*(remaining-previous);
+  c.y=G.player.y-c.gap;
+  if(c.gap<=26)beginBlowout();
+}
+function liftItem(o){
+  const side=o.x<ST.w*.22?1:o.x>ST.w*.78?-1:pick([-1,1]);
+  G.blownObjs.push({key:objectKey(o),x:o.x,y:o.y,a:0,t:0,
+    vx:side*rand(.19,.43)*ST.w,vy:H*rand(.27,.46),spin:side*rand(8,14),size:1});
+  burst(o.x,o.y,"#d8b039",6,"leaf");
+}
+function sweepBehind(){
+  for(let i=G.objs.length-1;i>=0;i--){
+    const o=G.objs[i];
+    if(o.y<G.player.y&&o.y<=G.chase.y+18){
+      G.objs.splice(i,1);
+      liftItem(o);
+    }
   }
+}
+function moveBlown(dt){
+  const storm=G.state==="blowout";
+  for(let i=G.blownObjs.length-1;i>=0;i--){
+    const o=G.blownObjs[i];
+    o.t+=dt;
+    if(o.t<0)continue;
+    o.a+=dt*o.spin;
+    o.vy+=H*(storm?2.7:1.95)*dt;
+    o.y+=o.vy*dt;
+    o.x+=(o.vx+Math.sin(o.t*12+o.spin)*65)*dt;
+    if(o.y>H+72||o.x<-ST.x-80||o.x>ST.w+ST.x+80)G.blownObjs.splice(i,1);
+  }
+}
+function beginBlowout(){
+  G.state="blowout";G.blowT=0;
+  G.chase.blowFrom=G.chase.y;
+  resetInput();showPads(false);hideToast();
+  document.getElementById("toast").classList.add("hidden");
+  G.shield=false;G.inv=G.slowT=G.boostT=G.cabT=G.dashT=0;
+  G.shake=19;G.fx.length=0;
+  sfx.wind(true);
+  for(const o of G.objs)liftItem(o);
+  G.objs.length=0;
+  // 篓口先向两侧掀起，随后和田里的物件一起向前翻滚。
+  const kinds=["stick","leaf","berry","root","fungus","flower"];
+  for(let i=0;i<18;i++){
+    const dir=i%2?1:-1;
+    G.blownObjs.push({key:kinds[(i+Math.floor(i/6))%kinds.length],
+      x:G.player.x+rand(-15,15),y:G.player.y-28,t:-i*.009,a:dir*.45,
+      vx:dir*ST.w*(.24+(i%6)*.185+rand(0,.1)),vy:H*(-.39+Math.floor(i/6)*.32+rand(0,.13)),
+      spin:dir*rand(6,15),size:rand(.49,.8)});
+  }
+}
+function updateBlowout(dt){
+  G.blowT+=dt;
+  const c=G.chase,t=G.blowT;
+  c.y=lerp(c.blowFrom,H+100,1-Math.max(0,1-t/.56)**2);
+  G.shake=18*Math.max(0,1-t/CFG.blowoutTime)+2;
+  G.player.phase+=dt*19;
+  G.scroll=(G.scroll+H*dt*.15)%TILE_H;
+  moveBlown(dt);moveParticles(dt);
+  if(t>=CFG.blowoutTime){
+    stormCanvas.remove();stormCanvas.width=stormCanvas.height=1;
+    G.blownObjs.length=0;
+    gameOver(true);
+  }
+}
+// CAB 在碰撞分支优先处理。护盾消耗后，同一障碍不重复判定。
+function hurtPlayer(){
+  if(G.shield){
+    G.shield=false;
+    G.shake=6;
+    burst(G.player.x,G.player.y,"#ffec85",17);
+    G.fx.push({x:G.player.x,y:G.player.y-26,txt:"盾挡住",life:.9,color:"#b8860b"});
+    if(G.chase.on){
+      G.inv=G.slowT=0;
+      G.dashT=CFG.dashTime;
+      G.chase.gap+=H*.105;
+      G.chase.y=G.player.y-G.chase.gap;
+      beep(840,.23,"triangle",.1,1750);
+      beep(1390,.32,"sine",.07,2210);
+    }else{
+      G.inv=CFG.invincible*.6;
+      beep(520,.12,"triangle",.06,300);
+    }
+    return;
+  }
+  if(G.chase.on){beginBlowout();return;}
   burst(G.player.x,G.player.y,"#db5127",17,"chip");
   G.lives--; G.inv = CFG.invincible; G.slowT = CFG.hurtSlowTime;
   G.shake = 12; sfx.hit();
   G.fx.push({ x: G.player.x, y: G.player.y - 20, txt: "-1", life: 0.9, color: "#b03a2e" });
-  return true;
 }
-
 
 /* ---------- 主循环 ---------- */
 let last = performance.now();
@@ -1756,18 +1929,18 @@ if (PROF) {
   drawGround = wrapTiming("ground", drawGround);
   drawPlayer = wrapTiming("player", drawPlayer);
   drawHUD = wrapTiming("hud", drawHUD);
-  drawChase = wrapTiming("chase", drawChase);
+  drawWind = wrapTiming("chase", drawWind);
 }
 let fpsAcc = 0, fpsN = 0;
 function loop(now) {
   const raw = Math.max(0,(now-last)/1000);
-  if(G.state!=="play"){last=now;requestAnimationFrame(loop);return;}
+  if(G.state!=="play"&&G.state!=="blowout"){last=now;requestAnimationFrame(loop);return;}
   const dt = Math.min(raw, 0.05);
   last = now;
   // 冲刺叠加、掉帧或超高屏时分步推进，防止单帧穿过整颗采集物。
-  const peak=CFG.baseSpeed*H*CFG.speedCap*(G.boostT?CFG.boostMul:1)*(G.cabT?CFG.cabMul:1);
+  const peak=CFG.baseSpeed*H*CFG.speedCap*(G.boostT?CFG.boostMul:1)*(G.cabT?CFG.cabMul:1)*(G.dashT?CFG.dashMul:1);
   const steps=Math.max(1,Math.ceil(dt*Math.max(peak,CFG.lateralSpeed*ST.w)/32));
-  for(let i=0;i<steps&&G.state==="play";i++)update(dt/steps);
+  for(let i=0;i<steps&&(G.state==="play"||G.state==="blowout");i++)update(dt/steps);
   const tRender = PROF ? performance.now() : 0;
   render();
   if (PROF) { window.__prof.draw += performance.now() - tRender; window.__prof.frames++; window.__prof.total += raw * 1000; }
@@ -1792,12 +1965,16 @@ function loop(now) {
 }
 
 function update(dt) {
+  if(G.state==="blowout"){updateBlowout(dt);return;}
+  if(G.state!=="play")return;
   G.t += dt;
   // 速度：随时间上升，冲刺与减速叠乘
   const ramp = Math.min(CFG.speedCap, 1 + CFG.speedStep * Math.floor(G.t / CFG.speedEvery));
   let sp = CFG.baseSpeed * H * ramp;
   if (G.boostT > 0) sp *= CFG.boostMul;
   if (G.cabT > 0) sp *= CFG.cabMul;
+  if (G.dashT > 0) sp *= CFG.dashMul;
+  G.dashT = Math.max(0,G.dashT-dt);
   if (G.slowT > 0) sp *= CFG.hurtSlow;
   G.boostT = Math.max(0, G.boostT - dt);
   G.slowT = Math.max(0, G.slowT - dt);
@@ -1829,18 +2006,10 @@ function update(dt) {
   G.spawnHerbT -= dt;
   G.spawnRockT -= dt;
   G.spawnBoostT -= dt;
-  G.spawnGateT -= dt;
   G.spawnPowerT -= dt;
   const hEvery = Math.max(CFG.herbEveryMin, CFG.herbEvery - G.t * 0.004);
   const rEvery = Math.max(CFG.rockEveryMin, CFG.rockEvery - G.t * 0.008);
-  // 同帧到期时窄口优先，避免短屏上石头反复重置间距而阻塞窄口。
-  if (G.spawnGateT<=0 && G.obstacleGapLeft<=0) {
-    // 待上一批作物离开生成区，再放两侧篱笆。
-    if (!G.objs.some(o=>o.y>H+18)) {
-      spawnGate();G.spawnGateT=CFG.gateEvery*rand(.9,1.2);
-      G.obstacleGapLeft=CFG.gateGap;
-    }
-  } else if (G.spawnRockT<=0 && G.obstacleGapLeft<=0) {
+  if (G.spawnRockT<=0 && G.obstacleGapLeft<=0) {
     spawnRock();G.spawnRockT=rEvery*rand(.85,1.15);
     G.obstacleGapLeft=CFG.itemGap;
   }
@@ -1848,46 +2017,19 @@ function update(dt) {
   if (G.spawnPowerT<=0 && (!G.chase.on || G.t < G.chase.startT + CFG.chaseDur - 8)) {spawnPower();G.spawnPowerT=CFG.powerEvery*rand(.85,1.25);}
   if (G.spawnHerbT<=0) {spawnHerb();G.spawnHerbT=hEvery*rand(.8,1.2);}
 
-  // 物件移动与碰撞
-  const P = G.player;
-  G.stall = Math.max(0, G.stall - dt);
-  for (let i = G.objs.length - 1; i >= 0; i--) {
-    const o = G.objs[i];
-    o.y -= sp * dt;
-    if (o.y < -120) {
-      // 篱笆滚出画面：卡住的计时还在走，只是他已经在画面外了
-      if (o === G.chase.gate) G.chase.gate = null;
-      G.objs.splice(i, 1); continue;
-    }
-
-    // 窄口：两段篱笆 + 中间一道缝
-    if (o.type === "gate") {
-      const inGap = !o.hit && Math.abs(P.x - o.x) < o.gapW/2-P.r*.7;
-      // 从缝里钻过去 → 把园丁引到这道缝上卡住
-      if (!o.passed && o.y <= P.y && o.y > P.y - 60) {
-        o.passed = true;
-        const visible = G.chase.on && G.chase.y > -20;                  // 园丁必须在屏幕里
-        const busy = G.stall > 0 || G.chase.stuck || G.chase.gate;      // 卡住期间不重复触发
-        if (inGap && visible && !busy) {
-          // 只记下这道窄口：等它自己滚到园丁脚下，他撞上了才算卡住
-          G.chase.gate = o;
-        }
-      }
-      // 撞到两边任一段都算撞
-      if (G.inv <= 0) {
-        for (const seg of [o.left, o.right]) {
-          const dx = seg.x - P.x, dy = o.y - P.y;
-          const rr = seg.r + P.r * 0.7;
-          if (dx * dx + dy * dy <= rr * rr) {
-            o.hit=true;
-            if (hurtPlayer() && G.lives <= 0) { gameOver(false); return; }
-            break;
-          }
-        }
-      }
-      continue;
-    }
-
+  const P=G.player;
+  for(const o of G.objs)o.y-=sp*dt;
+  moveBlown(dt);
+  if(G.chase.on){
+    advanceWind(dt,sp,CFG.baseSpeed*H*ramp);
+    if(G.state==="blowout")return;
+  }else checkWind();
+  const windBeforePickup=G.chase.on;
+  if(windBeforePickup)sweepBehind();
+  // 已被风卷走的物件不会再进入拾取或伤害分支。
+  for(let i=G.objs.length-1;i>=0;i--){
+    const o=G.objs[i];
+    if(o.y < -120){G.objs.splice(i,1);continue;}
     const dx = o.x - P.x, dy = o.y - P.y;
     const rr = (o.r + P.r * 0.7);
     if (dx * dx + dy * dy > rr * rr) continue;
@@ -1913,74 +2055,17 @@ function update(dt) {
       G.shake = 5;
       G.fx.push({ x: o.x, y: o.y, txt: "撞飞 +20", life: 0.8, color: "#d98324" });
       beep(180, 0.08, "square", 0.05, 90);
-    } else if (G.inv <= 0) {
-      if (hurtPlayer()) {
-        if (G.lives <= 0) { gameOver(false); return; }
-      }
+    } else if (!o.hit && (G.chase.on || G.inv<=0)) {
+      o.hit=true;
+      hurtPlayer();
+      if(G.state==="blowout")return;
+      if(G.lives<=0){gameOver(false);return;}
     }
+    // 拾取或 CAB 撞飞也可在本帧跨过门槛。
+    if(!G.chase.on)checkWind();
   }
-
-  // 追兵：达到 1500 分进场放狗
-  const curScore = Math.floor(G.meters) + G.herbPts;
-  if (!G.chase.on && curScore >= CFG.chaseScore) {
-    G.chase.on = true;
-    G.chase.startT = G.t;
-    // 进场就看得见：落在 HUD 下沿、玩家上方
-    G.chase.y0 = chaseEntry();
-    G.chase.gap = P.y - G.chase.y0;     // 世界距离：他落在你后面多少像素
-    G.chase.y = G.chase.y0;
-    G.chase.x = P.x; sfx.bark();
-    toast("园丁放狗了！快跑");
-  }
-  if (G.chase.on) {
-    // —— 一律按「世界距离 gap」算，不再按屏幕坐标算 ——
-    //      gap' = 玩家速度 - 园丁速度
-    // 所以玩家吃加速时 gap 变大 → 他在画面上真的往后退；
-    // 玩家被撞减速时 gap 变小 → 他真的贴近。屏幕里看不看得见无所谓。
-    const elapsed = Math.max(0, G.t - G.chase.startT);
-    const catchAt = G.chase.startT + CFG.chaseDur;
-    const prog = clamp(elapsed / CFG.chaseDur, 0, 1);
-    const k = clamp((prog - CFG.chaseRush) / (1 - CFG.chaseRush), 0, 1);
-    const gSched = lerp(P.y - G.chase.y0, 12, k * k * k * k);   // 时间表上的距离
-    const spNom = CFG.baseSpeed * H * ramp;                     // 基准速度（不含加速/减速）
-    const boosting = G.cabT > 0 || G.boostT > 0;
-    // 追赶项：把他拉回时间表。加速期间几乎不拉，让"相对速度"如实体现；
-    // 越到收尾拉得越狠，保证到点一定贴上。
-    const pullRate = CFG.chasePull * (1 + 4 * k * k) * (boosting ? 0.2 : 1);
-    const rec = clamp((G.chase.gap - gSched) * pullRate, -H * 0.55, H * 0.55);
-    const vg = spNom + rec;                                     // 园丁自己的跑速
-    G.chase.gap += (sp - vg) * dt;
-
-    // 时间到点：挣脱一切
-    if (G.t >= catchAt) { G.chase.stuck = false; G.chase.gate = null; G.stall = 0; }
-
-    // —— 撞上窄口：那道篱笆滚到园丁脚下时才会真卡住 ——
-    const gt = G.chase.gate;
-    const chaseY0 = P.y - G.chase.gap;
-    if (gt && !G.chase.stuck && gt.y <= chaseY0 + 6 && G.t < catchAt - 4) {
-      G.chase.stuck = true;
-      G.stall = CFG.stallBase + CFG.stallGrow * elapsed;
-      toast("园丁被篱笆卡住了！");
-      beep(300, 0.2, "triangle", 0.07, 180);
-    }
-    if (G.chase.stuck) {
-      // 挂在栅栏上 = 和栅栏保持相对静止：世界位置被钉死，
-      // 于是 gap 跟场景一起变大（被甩在后面），画面里自然滚出顶部
-      const st = ST.w * 1.6 * dt;
-      if (gt) {
-        G.chase.x += clamp(gt.x - G.chase.x, -st, st);
-        G.chase.gap = P.y - (gt.y - 2);
-      }
-      else G.chase.gap=Math.max(G.chase.gap,P.y+115);
-      if (G.stall <= 0) { G.chase.stuck = false; G.chase.gate = null; }
-    } else {
-      const st = ST.w * 0.55 * dt;
-      G.chase.x += clamp(P.x - G.chase.x, -st, st);
-    }
-    G.chase.y = P.y - G.chase.gap + Math.sin(G.t * 5.2) * CFG.chaseBump;
-    if (G.chase.gap < 26 || G.t >= catchAt) { gameOver(true); return; }
-  }
-
+  // 分数由本帧的采摘触发时，回收在它之前已经遍历过的物件。
+  if(!windBeforePickup&&G.chase.on)sweepBehind();
   // 特效
   moveParticles(dt);
   for (let i = G.fx.length - 1; i >= 0; i--) {
@@ -2014,12 +2099,6 @@ let autoTargetX = null;
 
 function autoSteer() {
   const P = G.player;
-  // 窄口优先：从缝里钻过去（自动驾驶也只做正常人会做的事）
-  for (const g of G.objs) {
-    if (g.type !== "gate") continue;
-    const dy = g.y - P.y;
-    if (dy > -42 && dy < 260) { autoTargetX = clamp(g.x, CFG.playPad, ST.w - CFG.playPad); return; }
-  }
   let best = null, bestD = 1e9;
   for (const o of G.objs) {
     if (o.type !== "rock") continue;
@@ -2091,7 +2170,7 @@ async function revealPoster() {
   // ?warp=N —— 开发用：先把 N 秒的模拟跑完再显示，方便截图与调数值
   if (WARP > 0) {
     start("challenge");
-    for (let i = 0; i < WARP * 60 && G.state === "play"; i++) {
+    for (let i = 0; i < WARP * 60 && (G.state === "play" || G.state === "blowout"); i++) {
       if (AUTO) autoSteer();
       if (CABAT && G.t >= CABAT && G.cabT <= 0) G.cabT = CFG.cabTime;
       update(1 / 60);
