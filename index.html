@@ -84,6 +84,8 @@ h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
 .instructions p+p:before{content:"";height:1px;position:absolute;top:0;left:42rem;right:0;
   background:linear-gradient(90deg,#b5935c8a,transparent)}
 .btns{display:flex;gap:15rem;justify-content:center;margin:20rem auto 0;width:92%}
+.poster-main .btns button{max-width:240rem}
+.btns.guard button{opacity:.6;pointer-events:none}
 .btns button{position:relative;flex:1;height:53rem;border-radius:9rem 6rem 8rem 7rem;
   border:2rem solid #6a4824;color:#533918;font:normal 23rem/1 var(--brush);letter-spacing:.065em;
   background:var(--fiber),linear-gradient(#fff8da,#f2d39c);
@@ -143,11 +145,14 @@ h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
 .result .btns button{font-size:22rem;height:48rem}
 @media(min-aspect-ratio:11/10){.result{transform:scale(1.13)}}
 #pause{background:#25332265;cursor:pointer;backdrop-filter:blur(3px)}
-.pause-paper{padding:34px 68px}
+.pause-paper{padding:32px 44px 34px;cursor:default}
 .pause-paper:before{inset:8px}
 .pause-paper canvas{width:76px;height:76px}
 .pause-paper h2{font:42px/1.2 var(--brush);letter-spacing:.1em}
-.pause-paper p{color:#814828;font:600 17px var(--text);margin:12px 0 4px}
+.pause-btns{flex-direction:column;gap:12px;margin:20px auto 0;width:210px}
+.pause-btns button{flex:none;height:46px;font-size:21px;border-radius:8px 6px 7px 6px;border-width:2px}
+.pause-btns button:before,.pause-btns button:after{left:12px;width:5px;height:5px}
+.pause-btns button:after{left:auto;right:12px}
 .hud-tools{position:fixed;right:calc(var(--edge,0px) + 8px);top:calc(var(--top) + 6px);display:flex;gap:3px;z-index:6}
 .hud-tools button,.pad span{display:grid;place-items:center;border-radius:50%;background:#fff3d4da;
   border:1.5px solid #604923;box-shadow:0 2px #73522c66,inset 0 0 0 2px #fff7d7,inset 0 0 0 3px #a2895b85}
@@ -270,7 +275,6 @@ h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
       </div>
       <div class="btns">
         <button class="main" data-mode="challenge">开始采药</button>
-        <button class="ghost" data-mode="endless">无尽模式</button>
       </div>
       <p class="kbhint">电脑：← → 或 A / D 左右移动，M 静音</p>
     </div>
@@ -297,7 +301,10 @@ h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
   <div class="pause-paper">
     <canvas data-icon="grain"></canvas>
     <h2>暂停</h2>
-    <p>点击继续</p>
+    <div class="btns pause-btns">
+      <button class="main" id="resumeBtn">继续游戏</button>
+      <button class="ghost" id="pauseMenu">回首页</button>
+    </div>
   </div>
 </div>
 
@@ -379,8 +386,10 @@ const CFG = {
   itemGap: 210,           // 两个物件之间至少隔多少像素
   gateEvery: 11,          // 窄口多久出现一次
   gateGap: 340,           // 窄口前后至少隔多少像素（比普通物件更宽）
-  chaseStart: 46,         // 第几秒放狗
-  catchTime: 100,         // 第几秒一定会被追上（固定，不受窄口影响）
+  chaseScore: 1500,       // 达到多少分时放狗追击
+  chaseDur: 54,           // 放狗后经过多少秒一定被追上（固定，不受窄口影响）
+  chaseStart: 46,         // 兼容参考值
+  catchTime: 100,         // 兼容参考值
   chaseInY: 0.145,        // 放狗时园丁进场的高度（屏幕高占比，HUD 下方，一进来就看得见）
   chaseRush: 0.70,        // 追击进度到多少后他才真的开始逼近（之前只是压在上方）
   chaseBump: 3,           // 站着时的小幅晃动（像素），免得看着像静止贴图
@@ -1506,7 +1515,7 @@ function start(mode) {
   audioReady();
   G.player.phase=0;G.player.lean=0;particles.length=0;dustT=0;
   G.t = 0; G.scroll = 0; G.meters = 0; G.herbs = 0; G.herbPts = 0;
-  G.lives = mode === "endless" ? CFG.livesEndless : CFG.lives;
+  G.lives = CFG.lives;
   G.boostT = 0; G.inv = 0; G.slowT = 0; G.shake = 0; G.stall = 0;
   G.cabT = 0; G.shield = false; G.powerN = 0;
   G.spawnPowerT = CFG.powerEvery * 0.55;
@@ -1523,11 +1532,12 @@ function start(mode) {
   beep(520, 0.12, "triangle", 0.07, 780);
   resetClock();
 }
-function gameOver(caught, cleared = false) {
+let overGuardUntil = 0, overGuardTimer = 0;
+function gameOver(caught) {
   preloadEndings();
   G.state = "over";
   resetInput();hideToast();
-  cleared ? sfx.rare() : sfx.over();
+  sfx.over();
   showPads(false);
   const score = Math.floor(G.meters) + G.herbPts;
   const best=Math.max(score,sessionBest,readBest());
@@ -1538,20 +1548,23 @@ function gameOver(caught, cleared = false) {
   document.getElementById("rDist").textContent = Math.floor(G.meters);
   document.getElementById("rHerb").textContent = G.herbs;
   document.getElementById("rBest").textContent = "本机最高得分 " + best;
-  document.getElementById("overKicker").textContent = cleared ? "一局结束" : caught ? "被老张追上了" : "药材篓翻了";
+  document.getElementById("overKicker").textContent = caught ? "被老张追上了" : "药材篓翻了";
 
   const v = document.getElementById("verdict");
-  if (G.mode === "endless") {
-    v.className = "badge pass"; v.textContent = "无尽模式 · 不计门槛";
-  } else if (score >= CFG.threshold) {
+  if (score >= CFG.threshold) {
     v.className = "badge pass";
     v.textContent = "达成" + CFG.threshold + "分";
   } else {
     v.className = "badge fail";
     v.textContent = "差 " + (CFG.threshold - score) + " 分";
   }
+  const overBtns = document.querySelector("#over .btns");
+  overGuardUntil = performance.now() + 700;
+  overBtns.classList.add("guard");
+  clearTimeout(overGuardTimer);
+  overGuardTimer = setTimeout(() => overBtns.classList.remove("guard"), 700);
   document.getElementById("over").classList.remove("hidden");
-  endingRow=G.mode==="challenge"&&score>=CFG.threshold?0:caught?2:1;
+  endingRow=score>=CFG.threshold?0:caught?2:1;
   drawOverArt();
 }
 
@@ -1611,22 +1624,34 @@ window.addEventListener("keydown",e=>{
   }
   if(k==="KeyM"){toggleMute();return;}
   if(k==="Enter"&&G.state==="over"&&e.target.tagName!=="BUTTON"){
+    if(performance.now()<overGuardUntil)return;
     e.preventDefault();start(G.mode);return;
   }
   if(G.state!=="play"||!["ArrowLeft","ArrowRight","KeyA","KeyD"].includes(k))return;
   e.preventDefault();keys[k]=true;syncPads();audioReady();
 });
 window.addEventListener("keyup",e=>{delete keys[codeOf(e)];syncPads();});
-document.querySelectorAll("[data-mode]").forEach(b=>b.addEventListener("click",()=>start(b.dataset.mode)));
-document.getElementById("again").addEventListener("click",()=>start(G.mode));
-document.getElementById("toMenu").addEventListener("click",()=>{
-  G.state="menu";resetInput();showPads(false);
+function goMenu() {
+  G.state="menu";resetInput();hideToast();showPads(false);
   document.getElementById("over").classList.add("hidden");
+  document.getElementById("pause").classList.add("hidden");
   document.getElementById("menu").classList.remove("hidden");
+  syncAudio();
+}
+document.querySelectorAll("[data-mode]").forEach(b=>b.addEventListener("click",()=>start(b.dataset.mode)));
+document.getElementById("again").addEventListener("click",()=>{
+  if(performance.now()<overGuardUntil)return;
+  start(G.mode);
+});
+document.getElementById("toMenu").addEventListener("click",()=>{
+  if(performance.now()<overGuardUntil)return;
+  goMenu();
 });
 document.getElementById("pauseBtn").addEventListener("click",togglePause);
 document.getElementById("mute").addEventListener("click",toggleMute);
-document.getElementById("pause").addEventListener("click",togglePause);
+document.getElementById("pause").addEventListener("click",e=>{if(e.target===e.currentTarget)togglePause();});
+document.getElementById("resumeBtn").addEventListener("click",e=>{e.stopPropagation();if(G.state==="pause")togglePause();});
+document.getElementById("pauseMenu").addEventListener("click",e=>{e.stopPropagation();goMenu();});
 function togglePause() {
   if(G.state!=="play"&&G.state!=="pause")return;
   resetInput();
@@ -1820,7 +1845,7 @@ function update(dt) {
     G.obstacleGapLeft=CFG.itemGap;
   }
   if (G.spawnBoostT<=0) {spawnBoost();G.spawnBoostT=CFG.boostEvery*rand(.85,1.25);}
-  if (G.spawnPowerT<=0 && G.t<CFG.catchTime-8) {spawnPower();G.spawnPowerT=CFG.powerEvery*rand(.85,1.25);}
+  if (G.spawnPowerT<=0 && (!G.chase.on || G.t < G.chase.startT + CFG.chaseDur - 8)) {spawnPower();G.spawnPowerT=CFG.powerEvery*rand(.85,1.25);}
   if (G.spawnHerbT<=0) {spawnHerb();G.spawnHerbT=hEvery*rand(.8,1.2);}
 
   // 物件移动与碰撞
@@ -1895,69 +1920,65 @@ function update(dt) {
     }
   }
 
-  // 挑战模式达到 2027 分立即胜利结算
-  if (G.mode === "challenge" && Math.floor(G.meters) + G.herbPts >= CFG.threshold) {
-    gameOver(false, true);
-    return;
+  // 追兵：达到 1500 分进场放狗
+  const curScore = Math.floor(G.meters) + G.herbPts;
+  if (!G.chase.on && curScore >= CFG.chaseScore) {
+    G.chase.on = true;
+    G.chase.startT = G.t;
+    // 进场就看得见：落在 HUD 下沿、玩家上方
+    G.chase.y0 = chaseEntry();
+    G.chase.gap = P.y - G.chase.y0;     // 世界距离：他落在你后面多少像素
+    G.chase.y = G.chase.y0;
+    G.chase.x = P.x; sfx.bark();
+    toast("园丁放狗了！快跑");
   }
+  if (G.chase.on) {
+    // —— 一律按「世界距离 gap」算，不再按屏幕坐标算 ——
+    //      gap' = 玩家速度 - 园丁速度
+    // 所以玩家吃加速时 gap 变大 → 他在画面上真的往后退；
+    // 玩家被撞减速时 gap 变小 → 他真的贴近。屏幕里看不看得见无所谓。
+    const elapsed = Math.max(0, G.t - G.chase.startT);
+    const catchAt = G.chase.startT + CFG.chaseDur;
+    const prog = clamp(elapsed / CFG.chaseDur, 0, 1);
+    const k = clamp((prog - CFG.chaseRush) / (1 - CFG.chaseRush), 0, 1);
+    const gSched = lerp(P.y - G.chase.y0, 12, k * k * k * k);   // 时间表上的距离
+    const spNom = CFG.baseSpeed * H * ramp;                     // 基准速度（不含加速/减速）
+    const boosting = G.cabT > 0 || G.boostT > 0;
+    // 追赶项：把他拉回时间表。加速期间几乎不拉，让"相对速度"如实体现；
+    // 越到收尾拉得越狠，保证到点一定贴上。
+    const pullRate = CFG.chasePull * (1 + 4 * k * k) * (boosting ? 0.2 : 1);
+    const rec = clamp((G.chase.gap - gSched) * pullRate, -H * 0.55, H * 0.55);
+    const vg = spNom + rec;                                     // 园丁自己的跑速
+    G.chase.gap += (sp - vg) * dt;
 
-  // 追兵
-  if (G.mode === "challenge") {
-    if (!G.chase.on && G.t >= CFG.chaseStart) {
-      G.chase.on = true;
-      // 进场就看得见：落在 HUD 下沿、玩家上方
-      G.chase.y0 = chaseEntry();
-      G.chase.gap = P.y - G.chase.y0;     // 世界距离：他落在你后面多少像素
-      G.chase.y = G.chase.y0;
-      G.chase.x = P.x; sfx.bark();
-      toast("园丁放狗了！快跑");
+    // 时间到点：挣脱一切
+    if (G.t >= catchAt) { G.chase.stuck = false; G.chase.gate = null; G.stall = 0; }
+
+    // —— 撞上窄口：那道篱笆滚到园丁脚下时才会真卡住 ——
+    const gt = G.chase.gate;
+    const chaseY0 = P.y - G.chase.gap;
+    if (gt && !G.chase.stuck && gt.y <= chaseY0 + 6 && G.t < catchAt - 4) {
+      G.chase.stuck = true;
+      G.stall = CFG.stallBase + CFG.stallGrow * elapsed;
+      toast("园丁被篱笆卡住了！");
+      beep(300, 0.2, "triangle", 0.07, 180);
     }
-    if (G.chase.on) {
-      // —— 一律按「世界距离 gap」算，不再按屏幕坐标算 ——
-      //      gap' = 玩家速度 - 园丁速度
-      // 所以玩家吃加速时 gap 变大 → 他在画面上真的往后退；
-      // 玩家被撞减速时 gap 变小 → 他真的贴近。屏幕里看不看得见无所谓。
-      const prog = clamp((G.t - CFG.chaseStart) / (CFG.catchTime - CFG.chaseStart), 0, 1);
-      const k = clamp((prog - CFG.chaseRush) / (1 - CFG.chaseRush), 0, 1);
-      const gSched = lerp(P.y - G.chase.y0, 12, k * k * k * k);   // 时间表上的距离
-      const spNom = CFG.baseSpeed * H * ramp;                     // 基准速度（不含加速/减速）
-      const boosting = G.cabT > 0 || G.boostT > 0;
-      // 追赶项：把他拉回时间表。加速期间几乎不拉，让"相对速度"如实体现；
-      // 越到收尾拉得越狠，保证第 catchTime 秒一定贴上。
-      const pullRate = CFG.chasePull * (1 + 4 * k * k) * (boosting ? 0.2 : 1);
-      const rec = clamp((G.chase.gap - gSched) * pullRate, -H * 0.55, H * 0.55);
-      const vg = spNom + rec;                                     // 园丁自己的跑速
-      G.chase.gap += (sp - vg) * dt;
-
-      // 时间到点：挣脱一切（保证"第 catchTime 秒被追上"是死的）
-      if (G.t >= CFG.catchTime) { G.chase.stuck = false; G.chase.gate = null; G.stall = 0; }
-
-      // —— 撞上窄口：那道篱笆滚到园丁脚下时才会真卡住 ——
-      const gt = G.chase.gate;
-      const chaseY0 = P.y - G.chase.gap;
-      if (gt && !G.chase.stuck && gt.y <= chaseY0 + 6 && G.t < CFG.catchTime - 4) {
-        G.chase.stuck = true;
-        G.stall = CFG.stallBase + CFG.stallGrow * Math.max(0, G.t - CFG.chaseStart);
-        toast("园丁被篱笆卡住了！");
-        beep(300, 0.2, "triangle", 0.07, 180);
+    if (G.chase.stuck) {
+      // 挂在栅栏上 = 和栅栏保持相对静止：世界位置被钉死，
+      // 于是 gap 跟场景一起变大（被甩在后面），画面里自然滚出顶部
+      const st = ST.w * 1.6 * dt;
+      if (gt) {
+        G.chase.x += clamp(gt.x - G.chase.x, -st, st);
+        G.chase.gap = P.y - (gt.y - 2);
       }
-      if (G.chase.stuck) {
-        // 挂在栅栏上 = 和栅栏保持相对静止：世界位置被钉死，
-        // 于是 gap 跟场景一起变大（被甩在后面），画面里自然滚出顶部
-        const st = ST.w * 1.6 * dt;
-        if (gt) {
-          G.chase.x += clamp(gt.x - G.chase.x, -st, st);
-          G.chase.gap = P.y - (gt.y - 2);
-        }
-        else G.chase.gap=Math.max(G.chase.gap,P.y+115);
-        if (G.stall <= 0) { G.chase.stuck = false; G.chase.gate = null; }
-      } else {
-        const st = ST.w * 0.55 * dt;
-        G.chase.x += clamp(P.x - G.chase.x, -st, st);
-      }
-      G.chase.y = P.y - G.chase.gap + Math.sin(G.t * 5.2) * CFG.chaseBump;
-      if (G.chase.gap < 26 || G.t >= CFG.catchTime) { gameOver(true); return; }
+      else G.chase.gap=Math.max(G.chase.gap,P.y+115);
+      if (G.stall <= 0) { G.chase.stuck = false; G.chase.gate = null; }
+    } else {
+      const st = ST.w * 0.55 * dt;
+      G.chase.x += clamp(P.x - G.chase.x, -st, st);
     }
+    G.chase.y = P.y - G.chase.gap + Math.sin(G.t * 5.2) * CFG.chaseBump;
+    if (G.chase.gap < 26 || G.t >= catchAt) { gameOver(true); return; }
   }
 
   // 特效
