@@ -7,7 +7,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>药圃跑酷</title>
 <link rel="icon" href="data:,">
-<link rel="preload" href="art/gatherer.webp" as="image">
+<link rel="preload" href="art/gatherer.webp" as="image" fetchpriority="high">
+<link rel="preload" href="art/fields.webp" as="image" fetchpriority="high">
 <style>
 @font-face{font-family:Harvest;src:url("art/brush.woff2") format("woff2");font-display:swap}
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -28,6 +29,26 @@ button{font:inherit;color:inherit;border:none;background:none;cursor:pointer;tou
 button:focus-visible{outline:3px solid #bf451e;outline-offset:4px}
 #c{display:block;position:absolute;top:0;box-shadow:0 0 0 2px #7d5e33,0 0 0 6px #eed8a6,0 0 0 7px #997340,0 0 48px #472c1740}
 .hidden{display:none!important}
+/* 首屏只用内联纸纹、矢量插画和系统字体。 */
+#loading{position:fixed;inset:0;z-index:100;display:grid;place-content:center;justify-items:center;
+  background:var(--fiber),radial-gradient(ellipse at 49% 44%,#fffbed 10%,#fbefd2 72%,#e8cc96);
+  transition:opacity .32s ease-out}
+#loading.done{opacity:0}
+#loading:not(.done)~#menu{visibility:hidden}
+#menu[inert]{pointer-events:none}
+.spray{width:min(74vw,310px,63vh);overflow:visible;display:block}
+.sway{transform-origin:130px 164px;animation:rustle 3.2s ease-in-out infinite alternate}
+.sway:nth-of-type(even){animation-delay:-1.7s}
+@keyframes rustle{from{transform:rotate(-3deg)}to{transform:rotate(4deg)}}
+.load-meter{width:min(59vw,228px);margin-top:18px}
+.load-label{display:flex;align-items:baseline;justify-content:space-between;
+  font:600 18px var(--text);letter-spacing:.1em;color:#324b36}
+#percent{font:600 19px Georgia,serif;font-variant-numeric:tabular-nums;color:#ac381f;letter-spacing:0}
+.track{height:10px;border:1px solid #876437;border-radius:7px;margin-top:12px;
+  background:#e9d4a7;box-shadow:inset 0 0 0 1.5px #fff4d7,0 1px #fff8e2;padding:2px}
+#fill{height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,#244b35,#688345);
+  transition:width .17s ease-out}
+@media(prefers-reduced-motion:reduce){.sway{animation:none}#loading,#fill{transition:none}}
 .screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
   text-align:center;padding:var(--top) 0 var(--bottom);z-index:10;overflow:hidden}
 #menu,#over{background:radial-gradient(ellipse 49% 57% at 52% 45%,#fff9e9e0 18%,#fff7e2a3 75%,transparent),
@@ -54,7 +75,7 @@ h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
   clip-path:polygon(0 45%,80% 30%,92% 0,100% 50%,92% 100%,80% 62%,0 56%)}
 .kicker:after,.overTitle:after{transform:scaleX(-1)}
 #hero,#heroOver{display:block;mix-blend-mode:multiply;pointer-events:none}
-#hero{grid-area:hero;height:auto;width:clamp(172rem,calc(var(--view) - var(--top) - var(--bottom) - 478rem),351rem);
+#hero,#heroFallback{grid-area:hero;height:auto;width:clamp(172rem,calc(var(--view) - var(--top) - var(--bottom) - 478rem),351rem);
   aspect-ratio:1;margin:13rem 0 6rem}
 .poster-main{grid-area:info;width:100%}
 .instructions{width:max-content;margin:auto;text-align:left;font:600 16rem/1.35 var(--text);color:#343c29}
@@ -90,7 +111,7 @@ h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
   h1{font-size:81rem}
   .stamp{font-size:22rem;top:-6rem;right:1rem}
   .kicker{font-size:25rem;gap:15rem;margin-top:22rem}
-  #hero{width:566rem;margin:24rem 0 0 -14rem}
+  #hero,#heroFallback{width:566rem;margin:24rem 0 0 -14rem}
   .poster-main{align-self:start;margin-top:26rem}
   .instructions{font-size:20rem;letter-spacing:.02em}
   .instructions p{min-height:48rem;gap:15rem}
@@ -163,11 +184,64 @@ h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
 </style>
 </head>
 <body>
+<div id="loading" role="status">
+  <svg class="spray" viewBox="0 0 260 192" aria-hidden="true" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <defs>
+      <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ed7041"/><stop offset="1" stop-color="#ffc866" stop-opacity=".22"/></linearGradient>
+      <linearGradient id="husk" x2=".9" y2=".45"><stop stop-color="#fff195"/><stop offset=".6" stop-color="#f4b63e"/><stop offset="1" stop-color="#bc6821"/></linearGradient>
+      <g id="kernel" stroke="#71411c">
+        <path d="M-6 -10Q-10 -17 -10 -25" stroke-width=".9"/>
+        <path d="M0 1Q-10 -2 -8 -15Q2 -9 0 1Z" fill="url(#husk)" stroke-width="1.35"/>
+        <path d="M-3 -3L-6 -10" stroke="#fff1a4" stroke-width="1.5"/>
+      </g>
+      <g id="pair"><use href="#kernel"/><use href="#kernel" transform="translate(0 -4) scale(-1 1)"/></g>
+      <g id="ear">
+        <path d="M0 4V-80" stroke="#7c481c" stroke-width="2"/>
+        <use href="#pair" y="-40"/><use href="#pair" y="-30"/><use href="#pair" y="-20"/>
+        <use href="#pair" y="-10"/><use href="#pair"/>
+        <use href="#kernel" transform="translate(0 -53) rotate(28)"/>
+      </g>
+      <g id="swallow" fill="#3b4839"><path d="M0 0Q8 -2 12 3Q15 -4 27 -6Q19 -2 15 5L21 8L14 7L11 12L11 6Z"/></g>
+    </defs>
+    <circle cx="131" cy="98" r="72" fill="url(#sun)" opacity=".8"/>
+    <path d="M18 114q12 -4 27 0t30 1m-36 -6h19m125 -13q14 2 40 -2m-26 -4h14" stroke="#fff9e5" stroke-width="3"/>
+    <use href="#swallow" transform="translate(22 70) rotate(-8) scale(.8)"/>
+    <use href="#swallow" transform="translate(40 49) scale(.47)"/>
+    <path d="M6 161l23 -15 17 4 31 -26 34 27 44 -13 12 5 28 -24 13 6 11 -3 34 36Z" fill="#9aab87" opacity=".42"/>
+    <path d="M0 165q56 -32 104 -12Q172 165 209 136l42 26Q183 158 128 174Z" fill="#6a8665" opacity=".47"/>
+    <path d="M11 167Q62 151 144 171L196 181M44 171Q107 185 167 166T251 163" stroke="#b59249" stroke-width="1.6"/>
+    <path d="M60 180Q153 168 227 174M34 163Q137 183 214 160" stroke="#738046"/>
+    <g class="sway">
+      <path d="M135 167Q113 120 92 100" stroke="#90562a" stroke-width="4"/>
+      <path d="M135 167Q113 120 92 100" stroke="#ffc453" stroke-width="1.7"/>
+      <use href="#ear" transform="translate(94 105) rotate(-32) scale(.81)"/>
+    </g>
+    <g class="sway">
+      <path d="M122 168Q137 116 168 92" stroke="#754819" stroke-width="4"/>
+      <path d="M122 168Q137 116 168 92" stroke="#efb840" stroke-width="1.7"/>
+      <use href="#ear" transform="translate(163 97) rotate(31) scale(.93)"/>
+    </g>
+    <g class="sway">
+      <path d="M130 172Q134 135 127 87" stroke="#885318" stroke-width="4.5"/>
+      <path d="M130 172Q134 135 127 87" stroke="#ffd761" stroke-width="2"/>
+      <use href="#ear" transform="translate(127 90) rotate(-3)"/>
+    </g>
+    <path d="M129 162Q108 117 55 120Q88 122 102 144Q114 156 129 162ZM129 160Q155 110 210 109Q186 114 166 138Q158 148 129 160Z"
+          fill="#65834b" stroke="#344d30" stroke-width="1.6"/>
+    <path d="M72 123Q94 126 119 152M142 150Q165 125 192 114" stroke="#dbcb73" stroke-width="2"/>
+    <path d="M121 153l17 4 -2 9 -17 -5Z M136 160q13 -16 31 -2l-11 1 4 8q-15 -9 -24 -5Z" fill="#d64725" stroke="#782f20" stroke-width="1.7"/>
+    <path d="M123 156l11 3m-4 10 1 8m-6 -12 -4 9m14 -8 3 8" stroke="#965723" stroke-width="2"/>
+  </svg>
+  <div class="load-meter">
+    <div class="load-label">加载中…<span id="percent">0%</span></div>
+    <div class="track"><div id="fill"></div></div>
+  </div>
+</div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="rough">
   <feTurbulence type="fractalNoise" baseFrequency=".31" numOctaves="3" seed="9" result="n"/>
   <feDisplacementMap in="SourceGraphic" in2="n" scale="2.5" xChannelSelector="R" yChannelSelector="G"/>
 </filter></svg>
-<audio id="bgm" src="audio/bgm.mp3" loop preload="auto"></audio>
+<audio id="bgm" src="audio/bgm.mp3" loop preload="none"></audio>
 <canvas id="c"></canvas>
 <div class="hud-tools hidden" id="tools">
   <button id="mute" aria-label="静音" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true">
@@ -180,14 +254,14 @@ h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
 <button class="pad" id="padL" aria-label="←"><span></span></button>
 <button class="pad" id="padR" aria-label="→"><span></span></button>
 <div id="toast"></div>
-<div id="menu" class="screen">
+<div id="menu" class="screen" inert>
   <div class="poster">
     <header class="heading">
       <h1><span>四时耕五谷<i>，</i></span><span>穗穗喜洋洋</span></h1>
       <p class="kicker">农学院2027元旦晚会暨表彰大会</p>
       <div class="stamp">第三景</div>
     </header>
-    <img id="hero" src="art/gatherer.webp" width="1254" height="1254" alt="" draggable="false" fetchpriority="high">
+    <img id="hero" src="art/gatherer.webp" width="864" height="864" alt="" draggable="false" fetchpriority="high">
     <div class="poster-main">
       <div class="instructions">
         <p><canvas data-icon="pod"></canvas>按住左右箭头，移动采集药材</p>
@@ -205,7 +279,7 @@ h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
 <div id="over" class="screen hidden">
   <div class="result">
     <p class="overTitle" id="overKicker">一局结束</p>
-    <canvas id="heroOver" width="1024" height="512"></canvas>
+    <canvas id="heroOver" width="768" height="384"></canvas>
     <div class="big"><span id="finalScore">0</span><small>总分</small></div>
     <div id="verdict" class="badge"></div>
     <div class="rows">
@@ -227,6 +301,50 @@ h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
   </div>
 </div>
 
+<script>
+"use strict";
+// 先并行加载海报，后面的游戏脚本仍可继续下载与解析。
+const curtain = document.getElementById("loading");
+const poster = document.getElementById("menu");
+const heroImage = document.getElementById("hero");
+let progress = 0, heroReady = false, booted = false;
+function advance(weight) {
+  progress = Math.min(100,progress+weight);
+  curtain.querySelector("#percent").textContent = progress+"%";
+  curtain.querySelector("#fill").style.width = progress+"%";
+}
+async function readyImage(img,src) {
+  const ok = await new Promise(resolve=>{
+    img.onload = ()=>resolve(true);
+    img.onerror = ()=>resolve(false);
+    if(src) img.src=src;
+    if(img.complete) resolve(img.naturalWidth>0);
+  });
+  img.onload=img.onerror=null;
+  if(!ok) return false;
+  // 少数旧版浏览器会拒绝已成功加载图片的 decode。
+  try { await img.decode?.(); } catch {}
+  return img.naturalWidth>0;
+}
+async function readyType() {
+  if(!document.fonts) return;
+  try { await document.fonts.load("48px Harvest","四时耕五谷"); } catch {}
+  await document.fonts.ready;
+}
+const posterAssets=Promise.allSettled([
+  readyType().finally(()=>advance(10)),
+  readyImage(new Image(),"art/fields.webp").then(()=>advance(25)),
+  readyImage(heroImage).then(ok=>{
+    heroReady=ok;
+    if(ok) document.getElementById("heroFallback")?.replaceWith(heroImage);
+    advance(65);
+  })
+]);
+let deadline;
+const canReveal=Promise.race([
+  posterAssets, new Promise(resolve=>{deadline=setTimeout(resolve,13000);})
+]);
+</script>
 <script>
 "use strict";
 /* ============================================================
@@ -489,7 +607,7 @@ const G = {
   spawnRockT: 0.9,
   objs: [],             // 地上物件 {x,y,type,...}
   fx: [],               // 飘字
-  player: { x: 0, y: 0, dir: 0, r: 24, phase: 0 },
+  player: { x: 0, y: 0, dir: 0, lean: 0, r: 24, phase: 0 },
   chase: newChase(),
   fps: 60,
 };
@@ -768,17 +886,23 @@ function printIcons() {
   });
 }
 const endings = new Image();
-endings.src = "art/endings.webp";
+function preloadEndings() {
+  if(endings.hasAttribute("src")) return;
+  endings.fetchPriority="low";
+  readyImage(endings,"art/endings.webp").then(ok=>{
+    if(ok && G.state==="over") drawOverArt();
+  });
+}
 let endingRow = 0;
 function drawOverArt() {
-  if (!endings.naturalWidth) return;
+  if (!endings.complete || !endings.naturalWidth) return;
   const c = document.getElementById("heroOver"), g = c.getContext("2d");
   const width=Math.min(endings.naturalWidth,Math.ceil(c.getBoundingClientRect().width*clamp(devicePixelRatio,1.75,3)));
   c.width=width;c.height=Math.round(width/2);
   g.imageSmoothingQuality="high";
-  g.drawImage(endings,0,512*endingRow,1024,512,0,0,c.width,c.height);
+  const rowHeight=endings.naturalHeight/3;
+  g.drawImage(endings,0,rowHeight*endingRow,endings.naturalWidth,rowHeight,0,0,c.width,c.height);
 }
-endings.onload = () => { if(G.state==="over")drawOverArt(); };
 
 /* ---------- 田垄：确定性笔触只在瓦片失效时重绘 ---------- */
 const TILE_H = 864;
@@ -908,20 +1032,121 @@ function hat() {
   line("M-18 5l-1 3 M-10 7l-1 3 M0 8v3 M9 7l1 3 M18 5l1 3",1.4,"#814826");
   oval(0,-14,4,2.4,"#ad6828",1.4);
 }
+// 背篓只在斗笠后沿和肩膀外侧露出，篓口的作物随篓身整体摆动。
 function basket() {
-  oval(0,-7,14,5,"#664223",2);
-  blade(-6,-6,-.95,.74);blade(5,-6,.77,.85);
-  at(0,-9,.41,.35,berries);
-  shape("M-14 -7 Q0 -3 14 -7 L11 11 Q-1 15 -11 11Z",wash(-13,3,12,0,"#a96223","#f9d384","#b67432"),2.1);
-  for(const x of [-10,-5,0,5,10])line(`M${x} -4L${x*.79} 11`,1.2,"#7e451c");
-  for(let y=-3;y<11;y+=3) {
-    line(`M-11 ${y}q11 4 22 0`,.95,"#813e1a");
-    for(let i=0;i<4;i++)oval(-8+i*5.3,y+2.7,1.6,.7,"#ffdb85");
+  const weave="M-21 -20Q0 -16 21 -20L18 9Q0 15 -18 9Z";
+  shape(weave,wash(-20,0,20,0,"#a4511b","#f1b957","#ffd887","#ad5e20"),2.25);
+  for(let i=-4;i<=4;i++){
+    const x=i*4.55;
+    line(`M${x} -18L${x*.83} 9`,1.25,"#723813");
   }
-  line("M-13 -7Q0 -2 13 -7",4);line("M-13 -7Q0 -2 13 -7",1.8,"#f5c568");
-  line("M-9 10Q0 13 9 10",1.2,"#76491e");
+  for(let y=-16;y<10;y+=4){
+    line(`M-19 ${y}q19 4 38 0`,1.3,"#663415");
+    for(const x of [-16,-11,11,16])oval(x,y+2.35,1.5,.83,"#ffe79d");
+  }
+  oval(0,-20,21,4.6,"#69401a",2);
+  blade(-9,-19,-.36,.92);blade(4,-18,.2,1.13);blade(10,-18,1.04,.80);
+  at(-14,-19,-.58,.54,wheatEar);
+  at(-10,-19,-.26,.59,wheatEar);
+  at(12,-27,.08,.48,peaPod);
+  at(0,-27,-.1,.43,berries);
+  line("M-21 -20Q0 -13 21 -20",4.4);
+  line("M-21 -20Q0 -13 21 -20",2.1,"#f7bf5f");
+  line("M-17 -21l1 4 M16 -17l1 -4",1.3,"#965023");
 }
-function limbs(phase,gardener) {
+function runnerFace() {
+  // 上方的发际和檐影衬出眼睛，嘴和下巴都朝向屏幕下方。
+  oval(0,-3,16,14,"#32251d",2.1);
+  for(const s of [-1,1])oval(s*14,2,3.4,4.1,"#ed9d6c",1.65);
+  shape("M-14 -6Q-13 -13 0 -12Q13 -13 14 -6L14 3C14 15 -14 15 -14 3Z",
+    wash(0,-9,0,11,"#c96c3f","#ffce92","#ffe0aa"),1.9);
+  shape("M-15 0Q-18 -12 -10 -14Q8 -19 15 -10L15 0L11 -7L9 -5L6 -9Q2 -5 -3 -5L-1 -9Q-6 -5 -12 -5Z","#30241d",1.35);
+  for(const s of [-1,1]) {
+    ctx.save();ctx.scale(s,1);
+    line("M3 -3.3Q6 -5.1 9 -4",1.55);
+    oval(6.1,.4,2.1,3.05,"#291e18");
+    oval(5.55,-.8,.85,.93,"#fffdf1");
+    oval(9.4,4.4,3.05,1.86,"#f47756");
+    line("M8 4.7l.8 -1 M10 4.8l.8 -1",.72,"#ffc083");
+    ctx.restore();
+  }
+  shape("M-3.6 4.5Q0 5.6 3.6 4.5C3.5 10.3 -3.6 10.3 -3.6 4.5Z","#852516",1.25);
+  oval(0,7.3,1.95,.89,"#ff8974");
+}
+function runnerJacket() {
+  shape("M-12 0Q0 -4 12 0L15 18Q-1 23 -15 18Z",
+    wash(-11,0,12,17,"#529378","#1e745b","#0b4339"),2);
+  line("M-13 17Q0 21 14 17 M5 3L-2 12V18",1.25,"#96b089");
+  line("M-11 13L-7 15M11 12L7 15",1.4,"#113e30");
+  for(const y of [11.5,15.5]) {
+    line(`M-4 ${y}h5`,1.55,"#ffdc8d");
+    oval(1,y,1.25,1.25,"#ffdc8d",.7);
+  }
+  for(const s of [-1,1]) {
+    ctx.save();ctx.scale(s,1);
+    const strap="M13 -3 Q10 1 10 7 L8 17";
+    line(strap,4.6);line(strap,2.4,"#e6ae52");
+    line("M9 9l2 1 M8 13l2 1",1.25,"#fff1b1");
+    ctx.restore();
+  }
+  shape("M-13 1L0 3L12 0Q14 3 11 6L1 10Q-4 7 -12 6Z","#d9301e",1.8);
+  line("M-10 3Q-3 4 1 7L9 4",1.7,"#ff8150");
+}
+function runnerLeg(side,stride) {
+  const y=14+stride*4.8;
+  at(side*7,12,-side*(.16-.08*stride),1,()=>{
+    shape(`M-6 0L6 0L5 ${y-3}L-5 ${y-3}Z`,"#293c46",1.9);
+    line(`M-3 ${y-6}l5 1`,1.3,"#617084");
+    line(`M-3 ${y-3}l6 1`,3.7,"#f1c792");
+    oval(0,y+1,5.5,4.65,"#44312a",1.95);
+    line(`M-4 ${y+2}q4 2.5 8 0`,1.6,"#f9db98");
+  });
+}
+function runnerArm(side,swing) {
+  // 向前的拳头收在衣襟两侧，后摆的手臂向外展开；与同侧腿反相。
+  ctx.save();ctx.scale(side,1);
+  const ex=19-1.5*swing,ey=9+4*swing,hx=18-4*swing,hy=7+8*swing;
+  const sleeve=`M11 3 Q${ex+3} 3 ${ex} ${ey} L${hx} ${hy}`;
+  line(sleeve,11);line(sleeve,7.3,swing>0?"#368268":"#225849");
+  at(hx,hy,1.02-swing*.45,1,()=>{
+    line("M-3 1h6",6);line("M-3 1h6",3.2,"#fff1c7");
+  });
+  oval(hx,hy-2.6,4.7+swing*.55,4.6+swing*.55,"#ffc087",1.8);
+  line(`M${hx-2.6} ${hy-3.4}q2 -1 3 1`,1,"#b25e37");
+  ctx.restore();
+}
+function drawRunner(p) {
+  const t=p.phase,v=Math.sin(t);
+  // 贴边时侧身收篓，不动人物的物理坐标和碰撞半径。
+  const left=clamp((44-p.x)/18,0,1),right=clamp((44-ST.w+p.x)/18,0,1);
+  const tilt=p.lean*(1-.8*(left+right));
+  ctx.translate(left*6.5-right*5,0);
+  ctx.rotate(tilt*.13+v*.024);
+  at(6-tilt*2-v*1.45-right*9,-12+Math.cos(t*2)*1.2,.10-v*.066,1,()=>{
+    ctx.scale(1.08,1);
+    blit(part("basket",basket),0,0);
+  });
+  // 围巾的尾端在身后，左右移动时随惯性朝另一侧飘。
+  at(-9,4,.14*Math.sin(t+.6)+tilt*.27,1-left*.16,()=>{
+    shape("M0 2Q-9 0 -14 -7L-22 -7L-18 -11L-23 -16Q-11 -16 -8 -9Q-6 -5 1 -4Z","#d9321c",1.65);
+    line("M-17 -13Q-11 -12 -9 -7",1.35,"#ff7840");
+  });
+  for(const side of [-1,1]) {
+    runnerLeg(side,v*side);
+    if(v*side>=0)runnerArm(side,-v*side);
+  }
+  blit(part("jacket",runnerJacket),0,1);
+  for(const side of [-1,1])if(v*side<0)runnerArm(side,-v*side);
+  at(tilt*1.3,-7+Math.sin(t*2)*.65,-tilt*.065-v*.034,1,()=>{
+    blit(part("face",runnerFace),0,0);
+    at(-1,-14.7,Math.cos(t)*.045,.97,()=>{
+      ctx.scale(1,.68);
+      blit(part("hat",hat),0,0);
+    });
+  });
+}
+
+function gardenerLimbs(phase) {
   for(const s of [-1,1]) {
     const v=phase*s;
     at(7*s,9,-.22*s+.13*v,1,()=>{
@@ -931,8 +1156,8 @@ function limbs(phase,gardener) {
       oval(0,dy+3,5,4,v<0?"#dcaa6e":"#473b2b",2);
       line(`M-3 ${dy+3}l6 1`,1.3,"#ecd5ae");
     });
-    at(12*s,-6,-s*(.47+v*.31+(gardener&&G.chase.stuck?1.3:0)),1,()=>{
-      shape("M-4 0Q0 -6 5 0L6 12L-5 13Z",gardener?"#b74b2c":"#24745b",2);
+    at(12*s,-6,-s*(.47+v*.31+(G.chase.stuck?1.3:0)),1,()=>{
+      shape("M-4 0Q0 -6 5 0L6 12L-5 13Z","#b74b2c",2);
       oval(0,17,4.7,5,"#f1b579",1.9);
       shape("M-5 10L6 9L6 14L-5 15Z","#f4d4a7",1.6);
     });
@@ -943,7 +1168,7 @@ function shadow(x,y,r) {
 }
 function drawPlayer() {
   const p=G.player,t=p.phase,v=Math.sin(t), leap=Math.abs(v)*3.3;
-  shadow(p.x,p.y+29,24);
+  shadow(p.x,p.y+31,23);
   ctx.save();ctx.translate(p.x,p.y-leap);
   if(G.shield){
     const h=34+Math.sin(G.t*6)*1.4;
@@ -962,18 +1187,7 @@ function drawPlayer() {
     oval(0,26,26,8,null,2.4,col);
   }
   if (G.inv>0&&!G.cabT) ctx.globalAlpha=.54+.46*Math.abs(Math.cos(G.t*14));
-  ctx.rotate(-p.dir*.16+v*.042);
-  limbs(v,false);
-  shape(`M-12 -9 Q0 -16 12 -9 L${15+v*2} 14 Q3 20 -15 15Z`,wash(-12,-5,11,10,"#578765","#14584b","#0c413b"),2);
-  line("M-12 13 Q0 18 12 13",1.6,"#ebca88");
-  oval(0,-11,15,10,"#272322",2);
-  at(-7,-6,v*.17,.93,()=>{
-    shape("M0 2Q-14 -1 -20 -7Q-28 -15 -31 -4L-25 -6L-28 1Q-20 -5 -18 2Q-14 7 -3 6Z","#ce3324",1.6);
-    line("M-23 -5 Q-11 5 -5 2",1.45,"#fa7638");
-  });
-  line("M-9 -6Q0 -3 10 -7",5,"#e34122");
-  at(-v*1.8,5+Math.sin(t*2)*1.35,v*.11,1,()=>blit(part("basket",basket),0,0));
-  at(0,-23,Math.cos(t)*.065,1,()=>blit(part("hat",hat),0,0));
+  drawRunner(p);
   ctx.restore();
 }
 function gardenerHead(stuck) {
@@ -1018,7 +1232,7 @@ function drawChase() {
   ctx.save();ctx.translate(x,c.y);
   shadow(0,27,21);shadow(dx,dy+18,18);
   at(0,-Math.abs(v)*2,stuck?v*.28:v*.064,1.04,()=>{
-    limbs(v,true);
+    gardenerLimbs(v);
     shape("M-12 -5 Q0 -10 12 -5 L14 15 L-12 15Z","#ae4a2b",2.2);
     line("M-11 10L12 10 M0 -1V10",2.8,"#63351c");
     line("M-5 12L-8 19 M-5 12L-3 17",2,"#ead9aa");
@@ -1285,11 +1499,12 @@ function toast(msg) {
 
 /* ---------- 开始 / 结束 ---------- */
 function start(mode) {
-  resetInput();hideToast();resetClock();autoTargetX=null;
+  if(!booted)return;
+  resetInput();hideToast();autoTargetX=null;
   G.mode = mode;
   G.state = "play";
   audioReady();
-  G.player.phase=0;particles.length=0;dustT=0;
+  G.player.phase=0;G.player.lean=0;particles.length=0;dustT=0;
   G.t = 0; G.scroll = 0; G.meters = 0; G.herbs = 0; G.herbPts = 0;
   G.lives = mode === "endless" ? CFG.livesEndless : CFG.lives;
   G.boostT = 0; G.inv = 0; G.slowT = 0; G.shake = 0; G.stall = 0;
@@ -1306,11 +1521,13 @@ function start(mode) {
   document.getElementById("pause").classList.add("hidden");
   showPads(true);
   beep(520, 0.12, "triangle", 0.07, 780);
+  resetClock();
 }
-function gameOver(caught) {
+function gameOver(caught, cleared = false) {
+  preloadEndings();
   G.state = "over";
   resetInput();hideToast();
-  sfx.over();
+  cleared ? sfx.rare() : sfx.over();
   showPads(false);
   const score = Math.floor(G.meters) + G.herbPts;
   const best=Math.max(score,sessionBest,readBest());
@@ -1321,7 +1538,7 @@ function gameOver(caught) {
   document.getElementById("rDist").textContent = Math.floor(G.meters);
   document.getElementById("rHerb").textContent = G.herbs;
   document.getElementById("rBest").textContent = "本机最高得分 " + best;
-  document.getElementById("overKicker").textContent = caught ? "被老张追上了" : "药材篓翻了";
+  document.getElementById("overKicker").textContent = cleared ? "一局结束" : caught ? "被老张追上了" : "药材篓翻了";
 
   const v = document.getElementById("verdict");
   if (G.mode === "endless") {
@@ -1384,6 +1601,7 @@ function codeOf(e) {
   return e.code||({a:"KeyA",d:"KeyD",m:"KeyM"}[e.key.toLowerCase()]||e.key);
 }
 window.addEventListener("keydown",e=>{
+  if(!booted)return;
   if(e.metaKey||e.altKey||e.ctrlKey||e.isComposing)return;
   const k=codeOf(e);
   if(e.repeat&&["Escape","KeyM","Enter","Space"].includes(k)) {e.preventDefault();return;}
@@ -1528,8 +1746,8 @@ function loop(now) {
   const tRender = PROF ? performance.now() : 0;
   render();
   if (PROF) { window.__prof.draw += performance.now() - tRender; window.__prof.frames++; window.__prof.total += raw * 1000; }
-  // 自适应画质：每 1.5 秒看一次真实帧率，不够就降分辨率，最多降三档
-  if (G.state === "play" && qualityStrikes < 3) {
+  // 首次创建田垄、角色贴图时先预热半秒，随后每 1.5 秒评估一次持续帧率。
+  if (G.state === "play" && G.t > .5 && qualityStrikes < 3) {
     qAcc += raw; qN++;
     if (qAcc >= 1.5) {
       if (qN / qAcc < 50) degradeQuality();
@@ -1573,6 +1791,7 @@ function update(dt) {
   }
   G.player.phase=(G.player.phase+dt*(dir?16.8:12)*(sp/(CFG.baseSpeed*H)))%(Math.PI*2);
   G.player.dir = dir;
+  G.player.lean=lerp(G.player.lean,dir,1-Math.exp(-dt*14));
   if (dir) {
     G.player.x = clamp(G.player.x + dir * CFG.lateralSpeed * ST.w * dt,
       CFG.playPad, ST.w - CFG.playPad);
@@ -1674,6 +1893,12 @@ function update(dt) {
         if (G.lives <= 0) { gameOver(false); return; }
       }
     }
+  }
+
+  // 挑战模式达到 2027 分立即胜利结算
+  if (G.mode === "challenge" && Math.floor(G.meters) + G.herbPts >= CFG.threshold) {
+    gameOver(false, true);
+    return;
   }
 
   // 追兵
@@ -1798,7 +2023,7 @@ function autoSteer() {
   autoTargetX = clamp(tx, CFG.playPad, ST.w - CFG.playPad);
 }
 
-if (AUTO) {
+function startAuto() {
   setInterval(() => {
     if (G.state !== "play") {
       if (G.state === "menu" || (G.state === "over" && !STAY)) start("challenge");
@@ -1821,17 +2046,40 @@ if (new URLSearchParams(location.search).get("dbg") === "1") {
 resize();
 printIcons();syncAudio();
 G.player.x = ST.w / 2; G.player.dir = 0; G.player.y = playerY();
-// ?warp=N —— 开发用：先把 N 秒的模拟跑完再显示，方便截图与调数值
-if (WARP > 0) {
-  start("challenge");
-  for (let i = 0; i < WARP * 60 && G.state === "play"; i++) {
-    if (AUTO) autoSteer();
-    if (CABAT && G.t >= CABAT && G.cabT <= 0) G.cabT = CFG.cabTime;
-    update(1 / 60);
+
+async function revealPoster() {
+  await canReveal;
+  clearTimeout(deadline);
+  if(!heroReady) {
+    // 断网时复用内联麦穗。若主画只是慢到，解码后会自动换回。
+    const backup=curtain.querySelector(".spray");
+    backup.id="heroFallback";
+    heroImage.replaceWith(backup);
+  } else {
+    curtain.classList.add("done");
+    if(!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      await new Promise(resolve=>setTimeout(resolve,330));
+    }
   }
+  curtain.remove();
+  poster.removeAttribute("inert");
+  booted=true;
+  // 超时放行仍优先让海报下载，提前结束对局则由 gameOver 按需请求。
+  posterAssets.then(()=>requestAnimationFrame(()=>requestAnimationFrame(preloadEndings)));
+  if(AUTO)startAuto();
+  // ?warp=N —— 开发用：先把 N 秒的模拟跑完再显示，方便截图与调数值
+  if (WARP > 0) {
+    start("challenge");
+    for (let i = 0; i < WARP * 60 && G.state === "play"; i++) {
+      if (AUTO) autoSteer();
+      if (CABAT && G.t >= CABAT && G.cabT <= 0) G.cabT = CFG.cabTime;
+      update(1 / 60);
+    }
+  }
+  if (HOLD) render();
+  else requestAnimationFrame(t=>{ last=t;loop(t); });
 }
-if (HOLD) { render(); }            // ?hold=1：停在 warp 那一帧，方便截图
-else requestAnimationFrame(t => { last = t; loop(t); });
+revealPoster();
 </script>
 </body>
 </html>
