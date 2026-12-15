@@ -56,20 +56,18 @@ button:focus-visible{outline:3px solid #bf451e;outline-offset:4px}
 .screen::after{content:"";position:absolute;inset:0;pointer-events:none;background-image:var(--fiber);mix-blend-mode:multiply;opacity:.47}
 .poster{width:350rem;display:grid;grid-template-columns:100%;grid-template-areas:"title" "hero" "info";justify-items:center;align-items:center;position:relative}
 .heading{grid-area:title;width:100%;position:relative}
-h1{font:normal 59rem/1 var(--brush);color:#1e3227;white-space:nowrap;letter-spacing:-.045em;
-  transform:rotate(-3deg);-webkit-text-stroke:.013em currentColor;text-shadow:0 2rem 0 #fff8dc}
-h1 span{display:block}
-h1 span:first-child{text-align:left;padding-left:.04em}
-h1 i{font-size:.74em;font-style:normal;margin-left:-.16em}
-h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
-.stamp{position:absolute;top:-8rem;right:8rem;transform:rotate(8deg);
+h1{font:normal 72rem/1 var(--brush);color:#1e3227;white-space:nowrap;letter-spacing:.06em;
+  transform:rotate(-2.5deg);-webkit-text-stroke:.013em currentColor;text-shadow:0 2rem 0 #fff8dc}
+.subtitle{font:normal 27rem/1.18 var(--brush);color:#2b4735;letter-spacing:.04em;white-space:nowrap;
+  margin:10rem auto 0;text-shadow:0 1.5rem 0 #fff8dc}
+.stamp{position:absolute;top:-4rem;right:2rem;transform:rotate(8deg);
   writing-mode:vertical-rl;font:15.5rem/1 var(--brush);padding:.24em .09em;letter-spacing:.04em;
   color:#fff1cb;background:var(--verm);border:1.4rem solid #b6321b;border-radius:4rem 2rem 3rem 4rem;
   box-shadow:inset 0 0 0 1.1rem #f8d9a8;filter:url(#rough)}
-.kicker,.overTitle{display:flex;align-items:center;justify-content:center;gap:10rem;
-  color:#a2331c;font:normal 18rem/1.28 var(--brush);letter-spacing:.045em;white-space:nowrap}
-.kicker{margin:15rem auto 0}
-.kicker:before,.kicker:after,.overTitle:before,.overTitle:after{content:"";width:32rem;height:6rem;
+.kicker,.overTitle{display:flex;align-items:center;justify-content:center;gap:9rem;
+  color:#a2331c;font:normal 16.5rem/1.28 var(--brush);letter-spacing:.04em;white-space:nowrap}
+.kicker{margin:8rem auto 0}
+.kicker:before,.kicker:after,.overTitle:before,.overTitle:after{content:"";width:26rem;height:6rem;
   background:linear-gradient(transparent 38%,#ab672c 38% 57%,transparent 58%) left center/90% 100% no-repeat,
   linear-gradient(45deg,transparent 25%,#ae5125 26% 74%,transparent 75%) right center/5rem 5rem no-repeat;
   clip-path:polygon(0 45%,80% 30%,92% 0,100% 50%,92% 100%,80% 62%,0 56%)}
@@ -110,9 +108,10 @@ h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
   :root{font-size:min(calc(100vw / 1220),calc((var(--view) - var(--top) - var(--bottom)) / 740),2px)}
   .poster{width:1056rem;grid-template-columns:552rem 462rem;column-gap:42rem;grid-template-areas:"hero title" "hero info";margin-bottom:32rem}
   .heading{align-self:end}
-  h1{font-size:81rem}
-  .stamp{font-size:22rem;top:-6rem;right:1rem}
-  .kicker{font-size:25rem;gap:15rem;margin-top:22rem}
+  h1{font-size:96rem}
+  .subtitle{font-size:36rem;margin-top:14rem}
+  .stamp{font-size:22rem;top:-6rem;right:14rem}
+  .kicker{font-size:22rem;gap:14rem;margin-top:12rem}
   #hero,#heroFallback{width:566rem;margin:24rem 0 0 -14rem}
   .poster-main{align-self:start;margin-top:26rem}
   .instructions{font-size:20rem;letter-spacing:.02em}
@@ -262,7 +261,8 @@ h1 span+span{text-align:right;padding-right:.12em;margin-top:.02em}
 <div id="menu" class="screen" inert>
   <div class="poster">
     <header class="heading">
-      <h1><span>四时耕五谷<i>，</i></span><span>穗穗喜洋洋</span></h1>
+      <h1>药圃跑酷</h1>
+      <p class="subtitle">四时耕五谷，穗穗喜洋洋</p>
       <p class="kicker">农学院2027元旦晚会暨表彰大会</p>
       <div class="stamp">第三景</div>
     </header>
