@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#f7ebcd">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>药圃跑酷</title>
+<title>采药大作战</title>
 <link rel="icon" href="data:,">
 <link rel="preload" href="art/gatherer.webp" as="image" fetchpriority="high">
 <link rel="preload" href="art/fields.webp" as="image" fetchpriority="high">
@@ -56,7 +56,8 @@ button:focus-visible{outline:3px solid #bf451e;outline-offset:4px}
 .screen::after{content:"";position:absolute;inset:0;pointer-events:none;background-image:var(--fiber);mix-blend-mode:multiply;opacity:.47}
 .poster{width:350rem;display:grid;grid-template-columns:100%;grid-template-areas:"title" "hero" "info";justify-items:center;align-items:center;position:relative}
 .heading{grid-area:title;width:100%;position:relative}
-h1{font:normal 72rem/1 var(--brush);color:#1e3227;white-space:nowrap;letter-spacing:.06em;
+/* 五字标题按字数缩小字号，保持标题整体宽度不变。 */
+h1{font:normal 57.6rem/1 var(--brush);color:#1e3227;white-space:nowrap;letter-spacing:.06em;
   transform:rotate(-2.5deg);-webkit-text-stroke:.013em currentColor;text-shadow:0 2rem 0 #fff8dc}
 .subtitle{font:normal 27rem/1.18 var(--brush);color:#2b4735;letter-spacing:.04em;white-space:nowrap;
   margin:10rem auto 0;text-shadow:0 1.5rem 0 #fff8dc}
@@ -108,7 +109,7 @@ h1{font:normal 72rem/1 var(--brush);color:#1e3227;white-space:nowrap;letter-spac
   :root{font-size:min(calc(100vw / 1220),calc((var(--view) - var(--top) - var(--bottom)) / 740),2px)}
   .poster{width:1056rem;grid-template-columns:552rem 462rem;column-gap:42rem;grid-template-areas:"hero title" "hero info";margin-bottom:32rem}
   .heading{align-self:end}
-  h1{font-size:96rem}
+  h1{font-size:76.8rem}
   .subtitle{font-size:36rem;margin-top:14rem}
   .stamp{font-size:22rem;top:-6rem;right:14rem}
   .kicker{font-size:22rem;gap:14rem;margin-top:12rem}
@@ -261,7 +262,7 @@ h1{font:normal 72rem/1 var(--brush);color:#1e3227;white-space:nowrap;letter-spac
 <div id="menu" class="screen" inert>
   <div class="poster">
     <header class="heading">
-      <h1>药圃跑酷</h1>
+      <h1>采药大作战</h1>
       <p class="subtitle">四时耕五谷，穗穗喜洋洋</p>
       <p class="kicker">农学院2027元旦晚会暨表彰大会</p>
       <div class="stamp">第三景</div>
